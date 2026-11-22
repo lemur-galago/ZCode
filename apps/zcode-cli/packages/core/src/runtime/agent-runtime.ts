@@ -619,7 +619,12 @@ export interface AgentRuntime {
   beginShutdown(): void;
   closeBrowserSession(): Promise<void>;
   closeOwnedWork(): Promise<void>;
-  updateConfig(patch: Pick<AgentRuntimeConfig, "mode" | "planEnabled" | "outputStyle">): void;
+  updateConfig(
+    patch: Pick<
+      AgentRuntimeConfig,
+      "mode" | "planEnabled" | "outputStyle" | "additionalDirectories"
+    >,
+  ): void;
   initializeSessionShellEnvironmentIfNeeded(
     selection: ExecutionShellSelection | (() => ExecutionShellSelection),
   ): boolean;

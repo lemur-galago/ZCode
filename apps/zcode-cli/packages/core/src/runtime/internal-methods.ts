@@ -71,7 +71,12 @@ import type {
 } from "./types.js";
 
 export interface AgentRuntimeCoreMethods {
-  updateConfig(patch: Pick<AgentRuntimeConfig, "mode" | "planEnabled" | "outputStyle">): void;
+  updateConfig(
+    patch: Pick<
+      AgentRuntimeConfig,
+      "mode" | "planEnabled" | "outputStyle" | "additionalDirectories"
+    >,
+  ): void;
   initializeSessionShellEnvironmentIfNeeded(
     selection: ExecutionShellSelection | (() => ExecutionShellSelection),
   ): boolean;
