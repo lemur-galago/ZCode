@@ -169,8 +169,9 @@ export function createThumbDrag(read: () => ThumbTrack | undefined): {
  * Routes the pointer events to the column until the button is released. The
  * renderer method is not part of the public surface: without it the drag still
  * works, as long as the pointer stays over the column.
+ * Shared with the drag of the composer frame (composer-mouse-resize).
  */
-function capturePointer(column: Renderable): void {
+export function capturePointer(column: Renderable): void {
   const renderer = column.ctx as Renderable["ctx"] & {
     setCapturedRenderable?: (renderable: Renderable) => void;
   };

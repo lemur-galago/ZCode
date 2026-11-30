@@ -1,9 +1,12 @@
-import type { TextareaRenderable } from "@mbears/opentui-core";
+import type { BoxRenderable, TextareaRenderable } from "@mbears/opentui-core";
+import { useTerminalDimensions } from "@mbears/opentui-react";
 import type { TuiCopy } from "@zcode/i18n";
 import React from "react";
 import { DEFAULT_TUI_COPY } from "./app-locale.js";
 // Local patch (script-highlight): syntax colors in the composer.
 import { useComposerHighlighting } from "./app-composer-highlight.js";
+// Local patch (composer-mouse-resize): the drag of the top border.
+import { createComposerFrameDrag, type ComposerRowLimits } from "./app-composer-resize.js";
 import { palette } from "./app-model.js";
 import { InputComposerStatus } from "./app-input-status.js";
 import { wordWrappedLineCount } from "./app-terminal-width.js";
@@ -23,6 +26,11 @@ const INPUT_CHROME_ROWS = INPUT_FRAME_CHROME_ROWS + INPUT_PANE_STATUS_ROWS;
 const INPUT_CONTENT_FALLBACK_WIDTH = 80;
 const INPUT_MIN_CONTENT_WIDTH = 8;
 const INPUT_PANE_HORIZONTAL_CHROME_WIDTH = 4;
+// Local patch (composer-mouse-resize): the rows a dragged frame leaves to the
+// rest of the screen - the four of its own chrome, the status row and the row
+// under it, the row over the transcript, the blank row between the transcript
+// and the frame, and ten rows of the transcript.
+const INPUT_PANE_DRAG_RESERVE_ROWS = INPUT_CHROME_ROWS + 2 + 1 + 1 + 10;
 
 export const INPUT_PANE_MIN_HEIGHT = INPUT_MIN_EDITOR_ROWS + INPUT_CHROME_ROWS;
 export const INPUT_PANE_MAX_HEIGHT = INPUT_MAX_EDITOR_ROWS + INPUT_CHROME_ROWS;
@@ -111,7 +119,33 @@ export function InputPane({
   const textareaRef = React.useRef<TextareaRenderable | null>(null);
   const appliedCursorToEndVersionRef = React.useRef(0);
   const syncingValueRef = React.useRef(false);
-  const editorRows = inputPaneEditorRows(value, contentWidth);
+  // Local patch (composer-mouse-resize): the top border of the frame is a
+  // drag handle. Until the first drag the rows are the stock ones, from the
+  // draft alone; then the dragged size is the floor of the field - see
+  // inputPaneDragLimits.
+  const frameRef = React.useRef<BoxRenderable | null>(null);
+  const [minEditorRows, setMinEditorRows] = React.useState<number>();
+  const { height: terminalHeight } = useTerminalDimensions();
+  // The ceiling of a drag does not depend on what the field was sized by.
+  const dragLimits = React.useMemo(
+    () => ({ max: inputPaneMaxEditorRows(terminalHeight), min: INPUT_MIN_EDITOR_ROWS }),
+    [terminalHeight],
+  );
+  const rowLimits = inputPaneDragLimits(minEditorRows, terminalHeight);
+  const editorRows = inputPaneEditorRows(value, contentWidth, minEditorRows, terminalHeight);
+  // The handlers are made once and outlive every render of the field, so the
+  // drag they hold survives the redraws of its own steps; what a press needs
+  // is read at the event.
+  const frameDragState = React.useRef({ editorRows, limits: dragLimits });
+  const [frameDrag] = React.useState(() =>
+    createComposerFrameDrag(
+      () => ({ ...frameDragState.current, frame: frameRef.current }),
+      setMinEditorRows,
+    ),
+  );
+  React.useLayoutEffect(() => {
+    frameDragState.current = { editorRows, limits: dragLimits };
+  });
 
   const setTextareaRef = React.useCallback(
     (textarea: TextareaRenderable | null) => {
@@ -124,6 +158,12 @@ export function InputPane({
     },
     [editorRef],
   );
+
+  // Local patch (composer-mouse-resize): the frame the top border of which is
+  // dragged.
+  const setFrameRef = React.useCallback((frame: BoxRenderable | null) => {
+    frameRef.current = frame;
+  }, []);
 
   React.useLayoutEffect(() => {
     if (!editorRef) return undefined;
@@ -176,7 +216,13 @@ export function InputPane({
     "box",
     {
       title,
-      style: inputPaneContainerStyle(focused, editorRows),
+      // Local patch (composer-mouse-resize): the drag of the top border.
+      ref: setFrameRef,
+      onMouseDown: frameDrag.mouseDown,
+      onMouseDrag: frameDrag.mouseDrag,
+      onMouseOut: frameDrag.mouseOut,
+      onMouseUp: frameDrag.mouseUp,
+      style: inputPaneContainerStyle(focused, editorRows, rowLimits.max),
     },
     h("textarea", {
       focused,
@@ -186,7 +232,7 @@ export function InputPane({
       onSubmit: handleSubmit,
       placeholder: inputPanePlaceholder(copy, busy),
       ref: setTextareaRef,
-      style: inputPaneTextareaStyle(editorRows),
+      style: inputPaneTextareaStyle(editorRows, rowLimits.max),
     }),
     h("box", { style: INPUT_PANE_STATUS_SPACER_STYLE }),
     h(InputComposerStatus, {
@@ -212,40 +258,87 @@ export function inputPanePlaceholder(copy: TuiCopy, busy: boolean): string {
   return busy ? copy.input.busyPlaceholder : copy.input.placeholder;
 }
 
-export function inputPaneEditorRows(value: string, contentWidth?: number): number {
-  const contentRows = wordWrappedLineCount(value, normalizeInputContentWidth(contentWidth));
-  return normalizeEditorRows(contentRows);
+export function inputPaneEditorRows(
+  value: string,
+  contentWidth?: number,
+  // Local patch (composer-mouse-resize): the dragged floor of the field and
+  // the height of the terminal that limits it; without them the stock rows.
+  minEditorRows?: number,
+  terminalHeight?: number,
+): number {
+  const contentRows = Math.floor(
+    wordWrappedLineCount(value, normalizeInputContentWidth(contentWidth)),
+  );
+  const limits = inputPaneDragLimits(minEditorRows, terminalHeight);
+  return Math.min(limits.max, Math.max(limits.min, contentRows));
 }
 
-export function inputPaneHeight(editorRows: number): number {
-  return normalizeEditorRows(editorRows) + INPUT_CHROME_ROWS;
+// Local patch (composer-mouse-resize): the stock two to six rows of the editor.
+export const INPUT_STOCK_ROW_LIMITS: ComposerRowLimits = {
+  max: INPUT_MAX_EDITOR_ROWS,
+  min: INPUT_MIN_EDITOR_ROWS,
+};
+
+// Local patch (composer-mouse-resize): the rows a drag may give the editor:
+// the rest of the screen keeps its rows.
+export function inputPaneMaxEditorRows(terminalHeight: number | undefined): number {
+  if (terminalHeight === undefined || !Number.isFinite(terminalHeight)) {
+    return INPUT_MAX_EDITOR_ROWS;
+  }
+  return Math.max(INPUT_MAX_EDITOR_ROWS, Math.floor(terminalHeight) - INPUT_PANE_DRAG_RESERVE_ROWS);
+}
+
+// Local patch (composer-mouse-resize): the rows the editor of a field may
+// have once its frame was dragged. The dragged size is the floor of the
+// field: below the stock six a draft that needs more still grows it, up to
+// six; above them the field is exactly the dragged size, and a longer draft
+// scrolls inside.
+export function inputPaneDragLimits(
+  minEditorRows: number | undefined,
+  terminalHeight: number | undefined,
+): ComposerRowLimits {
+  if (minEditorRows === undefined) return INPUT_STOCK_ROW_LIMITS;
+  const min = Math.min(
+    Math.max(INPUT_MIN_EDITOR_ROWS, minEditorRows),
+    inputPaneMaxEditorRows(terminalHeight),
+  );
+  return { max: Math.max(INPUT_MAX_EDITOR_ROWS, min), min };
+}
+
+export function inputPaneHeight(editorRows: number, maxEditorRows = INPUT_MAX_EDITOR_ROWS): number {
+  return clampEditorRows(editorRows, maxEditorRows) + INPUT_CHROME_ROWS;
 }
 
 export function inputPaneContainerStyle(
   focused: boolean,
   editorRows = INPUT_MIN_EDITOR_ROWS,
+  // Local patch (composer-mouse-resize): the ceiling of the field.
+  maxEditorRows = INPUT_MAX_EDITOR_ROWS,
 ): Record<string, unknown> {
-  const height = inputPaneHeight(editorRows);
   return {
     backgroundColor: palette.panel,
     border: INPUT_PANE_BORDER,
     borderColor: focused ? palette.accent : palette.border,
     borderStyle: INPUT_PANE_BORDER_STYLE,
     flexDirection: "column",
-    height,
-    maxHeight: INPUT_PANE_MAX_HEIGHT,
+    height: inputPaneHeight(editorRows, maxEditorRows),
+    maxHeight: inputPaneHeight(maxEditorRows, maxEditorRows),
     minHeight: INPUT_PANE_MIN_HEIGHT,
     paddingLeft: 1,
     paddingRight: 1,
   };
 }
 
-export function inputPaneTextareaStyle(editorRows: number): Record<string, unknown> {
+export function inputPaneTextareaStyle(
+  editorRows: number,
+  // Local patch (composer-mouse-resize): the ceiling of the field.
+  maxEditorRows = INPUT_MAX_EDITOR_ROWS,
+): Record<string, unknown> {
   return {
     focusedBackgroundColor: palette.panel,
     focusedTextColor: palette.text,
-    height: normalizeEditorRows(editorRows),
-    maxHeight: INPUT_MAX_EDITOR_ROWS,
+    height: clampEditorRows(editorRows, maxEditorRows),
+    maxHeight: maxEditorRows,
     minHeight: INPUT_MIN_EDITOR_ROWS,
     placeholderColor: palette.muted,
     textColor: palette.text,
@@ -286,8 +379,10 @@ function inputPaneStatusContentWidth(contentWidth?: number): number | undefined 
   );
 }
 
-function normalizeEditorRows(rows: number): number {
-  return Math.min(INPUT_MAX_EDITOR_ROWS, Math.max(INPUT_MIN_EDITOR_ROWS, Math.floor(rows)));
+// Local patch (composer-mouse-resize): the stock clamping of the editor rows,
+// with the ceiling of the field instead of a fixed one.
+function clampEditorRows(rows: number, max: number): number {
+  return Math.min(max, Math.max(INPUT_MIN_EDITOR_ROWS, Math.floor(rows)));
 }
 
 function formatInputModeLabel(mode: string): string {
