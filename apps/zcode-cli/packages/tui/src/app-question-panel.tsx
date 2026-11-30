@@ -1,6 +1,7 @@
 import React from "react";
 import type { QuestionPromptState } from "./app-model.js";
 import { palette } from "./app-model.js";
+import { wordWrappedLineCount } from "./app-terminal-width.js";
 
 const h = React.createElement as (
   type: React.ElementType | string,
@@ -8,44 +9,71 @@ const h = React.createElement as (
   ...children: React.ReactNode[]
 ) => React.ReactElement;
 
-export function QuestionPanel({ state }: { state: QuestionPromptState }): React.ReactElement {
+// Local patch (question-panel-height): the panel is as tall as its rows. Its
+// height was fixed at 10, which holds six rows inside: one line of question,
+// the options, "Other" and the hint. A wrapped option, or the fourth option
+// the tool allows, made Yoga squeeze the rows onto the same lines, and the
+// later text covered the earlier.
+
+// Border and padding, top and bottom. The panel is this tall plus its rows.
+const QUESTION_PANEL_CHROME_ROWS = 4;
+const QUESTION_FALLBACK_CONTENT_WIDTH = 80;
+const QUESTION_MIN_CONTENT_WIDTH = 8;
+
+type QuestionRow = {
+  fg: string;
+  height: number;
+  key: string;
+  text: string;
+};
+
+/**
+ * Every row keeps the height of its wrapped lines (`flexShrink: 0`): in a
+ * terminal shorter than the panel its lower rows are cut off by the screen
+ * edge instead of landing on each other.
+ */
+export function QuestionPanel({
+  state,
+  contentWidth,
+}: {
+  state: QuestionPromptState;
+  contentWidth?: number;
+}): React.ReactElement {
+  const rowWidth = normalizeQuestionContentWidth(contentWidth);
+  const row = (key: string, text: string, fg: string): QuestionRow => ({
+    fg,
+    height: wordWrappedLineCount(text, rowWidth),
+    key,
+    text,
+  });
+
   if (state.reviewing) {
-    return h(
-      "box",
-      {
-        title: "Review answers",
-        style: questionPanelStyle(),
-      },
+    return questionPanel(
+      "Review answers",
       ...state.input.questions.map((question) =>
-        h(
-          "text",
-          { key: question.question, style: { fg: palette.text } },
+        row(
+          `answer-${question.question}`,
           `${question.header}: ${state.answers[question.question] ?? "(not answered)"}`,
+          palette.text,
         ),
       ),
-      h("text", { style: { fg: palette.muted } }, "Enter submits, Tab edits, Esc declines"),
+      row("hint", "Enter submits, Tab edits, Esc declines", palette.muted),
     );
   }
 
   const question = state.input.questions[state.currentQuestionIndex];
   if (!question) {
-    return h("box", { style: questionPanelStyle() });
+    return questionPanel(undefined);
   }
 
+  const title = `Question ${state.currentQuestionIndex + 1}/${state.input.questions.length}: ${question.header}`;
+
   if (state.editingOther) {
-    return h(
-      "box",
-      {
-        title: `Question ${state.currentQuestionIndex + 1}/${state.input.questions.length}: ${question.header}`,
-        style: questionPanelStyle(),
-      },
-      h("text", { style: { fg: palette.text } }, question.question),
-      h("text", { style: { fg: palette.accent } }, `Other: ${state.otherBuffer}`),
-      h(
-        "text",
-        { style: { fg: palette.muted } },
-        "Type custom answer. Enter accepts, Esc cancels.",
-      ),
+    return questionPanel(
+      title,
+      row("question", question.question, palette.text),
+      row("other", `Other: ${state.otherBuffer}`, palette.accent),
+      row("hint", "Type custom answer. Enter accepts, Esc cancels.", palette.muted),
     );
   }
 
@@ -69,45 +97,65 @@ export function QuestionPanel({ state }: { state: QuestionPromptState }): React.
     },
   ];
 
-  return h(
-    "box",
-    {
-      title: `Question ${state.currentQuestionIndex + 1}/${state.input.questions.length}: ${question.header}`,
-      style: questionPanelStyle(),
-    },
-    h("text", { style: { fg: palette.text } }, question.question),
-    ...rows.map((row, index) =>
-      h(
-        "text",
-        {
-          key: row.label,
-          style: {
-            fg: state.selectedOptionIndex === index ? palette.accent : palette.text,
-          },
-        },
+  return questionPanel(
+    title,
+    row("question", question.question, palette.text),
+    ...rows.map((option, index) =>
+      row(
+        `option-${option.label}`,
         `${state.selectedOptionIndex === index ? ">" : " "} ${
-          question.multiSelect ? (row.selected ? "[x]" : "[ ]") : row.selected ? "(*)" : "( )"
-        } ${row.label} - ${row.description}`,
+          question.multiSelect ? (option.selected ? "[x]" : "[ ]") : option.selected ? "(*)" : "( )"
+        } ${option.label} - ${option.description}`,
+        state.selectedOptionIndex === index ? palette.accent : palette.text,
       ),
     ),
-    h(
-      "text",
-      { style: { fg: palette.muted } },
+    row(
+      "hint",
       question.multiSelect
         ? "Space toggles, Enter reviews, s skips, o edits Other, Esc declines"
         : "Enter answers, s skips, o edits Other, Esc declines",
+      palette.muted,
     ),
   );
 }
 
-function questionPanelStyle(): Record<string, unknown> {
-  return {
-    backgroundColor: palette.panel,
-    border: true,
-    borderColor: palette.warning,
-    flexDirection: "column",
-    height: 10,
-    marginBottom: 1,
-    padding: 1,
-  };
+function questionPanel(title: string | undefined, ...rows: QuestionRow[]): React.ReactElement {
+  return h(
+    "box",
+    {
+      title,
+      style: {
+        backgroundColor: palette.panel,
+        border: true,
+        borderColor: palette.warning,
+        flexDirection: "column",
+        height: QUESTION_PANEL_CHROME_ROWS + rows.reduce((sum, row) => sum + row.height, 0),
+        marginBottom: 1,
+        padding: 1,
+      },
+    },
+    ...rows.map((row) =>
+      h(
+        "text",
+        {
+          key: row.key,
+          style: {
+            fg: row.fg,
+            flexShrink: 0,
+            height: row.height,
+            width: "100%",
+            wrapMode: "word",
+          },
+        },
+        row.text,
+      ),
+    ),
+  );
+}
+
+function normalizeQuestionContentWidth(contentWidth: number | undefined): number {
+  if (contentWidth === undefined || !Number.isFinite(contentWidth)) {
+    return QUESTION_FALLBACK_CONTENT_WIDTH;
+  }
+  return Math.max(QUESTION_MIN_CONTENT_WIDTH, Math.floor(contentWidth));
 }
