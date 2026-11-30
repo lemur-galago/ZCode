@@ -10,6 +10,7 @@ import { createComposerFrameDrag, type ComposerRowLimits } from "./app-composer-
 import { palette } from "./app-model.js";
 import { InputComposerStatus } from "./app-input-status.js";
 import { wordWrappedLineCount } from "./app-terminal-width.js";
+import type { TuiWriteLayout } from "./types.js";
 
 const h = React.createElement as (
   type: React.ElementType | string,
@@ -78,6 +79,9 @@ export function InputPane({
   contentWidth,
   copy = DEFAULT_TUI_COPY,
   focused,
+  // Local patch (composer-mouse-resize): the size the field was last dragged
+  // to, and where a new one is reported for the next run.
+  initialComposerRows,
   mode,
   model,
   onInput,
@@ -92,12 +96,15 @@ export function InputPane({
   value,
   workingDirectories,
   workingDirectory,
+  writeLayout,
 }: {
   busy: boolean;
   contentWidth?: number;
   copy?: TuiCopy;
   editorRef?: React.MutableRefObject<PromptInputEditor | null>;
   focused: boolean;
+  // Local patch (composer-mouse-resize).
+  initialComposerRows?: number;
   mode?: string;
   model: string;
   onInput: (value: string) => void;
@@ -115,16 +122,20 @@ export function InputPane({
   value: string;
   workingDirectories?: readonly string[];
   workingDirectory?: string;
+  // Local patch (composer-mouse-resize).
+  writeLayout?: TuiWriteLayout;
 }): React.ReactElement {
   const textareaRef = React.useRef<TextareaRenderable | null>(null);
   const appliedCursorToEndVersionRef = React.useRef(0);
   const syncingValueRef = React.useRef(false);
   // Local patch (composer-mouse-resize): the top border of the frame is a
   // drag handle. Until the first drag the rows are the stock ones, from the
-  // draft alone; then the dragged size is the floor of the field - see
-  // inputPaneDragLimits.
+  // draft alone - or, when the host kept one, the rows it kept; then the
+  // dragged size is the floor of the field - see inputPaneDragLimits.
   const frameRef = React.useRef<BoxRenderable | null>(null);
-  const [minEditorRows, setMinEditorRows] = React.useState<number>();
+  const [minEditorRows, setMinEditorRows] = React.useState<number | undefined>(() =>
+    storedComposerRows(initialComposerRows),
+  );
   const { height: terminalHeight } = useTerminalDimensions();
   // The ceiling of a drag does not depend on what the field was sized by.
   const dragLimits = React.useMemo(
@@ -135,16 +146,20 @@ export function InputPane({
   const editorRows = inputPaneEditorRows(value, contentWidth, minEditorRows, terminalHeight);
   // The handlers are made once and outlive every render of the field, so the
   // drag they hold survives the redraws of its own steps; what a press needs
-  // is read at the event.
-  const frameDragState = React.useRef({ editorRows, limits: dragLimits });
+  // is read at the event, and so is the writer of the host.
+  const frameDragState = React.useRef({ editorRows, limits: dragLimits, writeLayout });
   const [frameDrag] = React.useState(() =>
     createComposerFrameDrag(
-      () => ({ ...frameDragState.current, frame: frameRef.current }),
+      () => {
+        const { editorRows: rows, limits } = frameDragState.current;
+        return { editorRows: rows, frame: frameRef.current, limits };
+      },
       setMinEditorRows,
+      (rows) => keepComposerRows(frameDragState.current.writeLayout, rows),
     ),
   );
   React.useLayoutEffect(() => {
-    frameDragState.current = { editorRows, limits: dragLimits };
+    frameDragState.current = { editorRows, limits: dragLimits, writeLayout };
   });
 
   const setTextareaRef = React.useCallback(
@@ -377,6 +392,24 @@ function inputPaneStatusContentWidth(contentWidth?: number): number | undefined 
     INPUT_MIN_CONTENT_WIDTH,
     Math.floor(contentWidth) - INPUT_PANE_HORIZONTAL_CHROME_WIDTH,
   );
+}
+
+// Local patch (composer-mouse-resize): the size the host kept for the field,
+// when it is a usable one; the minimum at least.
+export function storedComposerRows(rows: number | undefined): number | undefined {
+  if (typeof rows !== "number" || !Number.isFinite(rows)) return undefined;
+  return Math.max(INPUT_MIN_EDITOR_ROWS, Math.floor(rows));
+}
+
+// Local patch (composer-mouse-resize): the host keeps the size of the field
+// for the next run. One that could not be kept is not worth a message.
+function keepComposerRows(writeLayout: TuiWriteLayout | undefined, rows: number): void {
+  if (!writeLayout) return;
+  try {
+    void Promise.resolve(writeLayout({ composerRows: rows })).catch(() => undefined);
+  } catch {
+    // A writer that throws in the call itself: the same failure.
+  }
 }
 
 // Local patch (composer-mouse-resize): the stock clamping of the editor rows,

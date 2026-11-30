@@ -42,7 +42,7 @@ import type {
   SelectionState,
   SlashSelectionState,
 } from "./app-model.js";
-import type { TuiEffortOption, TuiModeOption, TuiOptions } from "./types.js";
+import type { TuiEffortOption, TuiModeOption, TuiOptions, TuiWriteLayout } from "./types.js";
 import type { TuiWorkflowCard } from "./app-workflow-mirror.js";
 import type { SubagentItem, SubagentsController } from "./app-subagents.js";
 import { SubagentView } from "./app-subagent-view.js";
@@ -274,6 +274,8 @@ export function AppView(props: {
               effortOptions: props.effortOptions,
               effortSelection: props.effortSelection,
               fileMention: props.fileMention,
+              // Local patch (composer-mouse-resize): the size the host kept and where it is reported.
+              initialComposerRows: props.options.initialComposerRows,
               inputCursorToEndVersion: props.inputCursorToEndVersion,
               loginRequired: props.loginRequired,
               mode: props.mode,
@@ -303,6 +305,8 @@ export function AppView(props: {
               thoughtLevel: props.thoughtLevel,
               // Local patch (panel-memo): the theme, see the props of the composer area.
               theme,
+              // Local patch (composer-mouse-resize).
+              writeLayout: props.options.writeLayout,
               workingDirectories: props.workingDirectories,
               workingDirectory: props.options.workspaceDirectory,
             }),
@@ -321,6 +325,9 @@ export function ComposerInputArea(props: {
   effortOptions: readonly TuiEffortOption[];
   effortSelection?: EffortCommandSelectionState;
   fileMention?: FileMentionState;
+  // Local patch (composer-mouse-resize): the size the field starts from and
+  // where the size it is dragged to is reported.
+  initialComposerRows?: number;
   inputCursorToEndVersion: number;
   loginRequired: boolean;
   mode: string;
@@ -361,6 +368,8 @@ export function ComposerInputArea(props: {
   // key that makes MemoizedComposerInputArea draw itself again on a theme
   // switch; its parts read the colors from the active theme, as the sidebar does.
   theme?: TuiThemeTokens;
+  // Local patch (composer-mouse-resize).
+  writeLayout?: TuiWriteLayout;
 }): React.ReactElement {
   return h(
     React.Fragment,
@@ -423,6 +432,8 @@ export function ComposerInputArea(props: {
       copy: props.copy,
       editorRef: props.editorRef,
       focused: props.focused ?? true,
+      // Local patch (composer-mouse-resize).
+      initialComposerRows: props.initialComposerRows,
       mode: props.mode,
       model: props.model,
       onInput: props.setDraftValue,
@@ -437,6 +448,8 @@ export function ComposerInputArea(props: {
       value: props.draft,
       workingDirectories: props.workingDirectories,
       workingDirectory: props.workingDirectory,
+      // Local patch (composer-mouse-resize).
+      writeLayout: props.writeLayout,
     }),
     h(InputActiveStatus, {
       active: props.busy,

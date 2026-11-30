@@ -86,6 +86,13 @@ export type TuiReadClipboardImage = (options?: {
 
 export type TuiWriteClipboardText = (text: string) => Promise<void> | void;
 
+// Local patch (composer-mouse-resize): the layout of the TUI the host keeps
+// between runs - today the size the composer frame was dragged to, in rows
+// of its editor.
+export type TuiLayout = { composerRows?: number };
+export type TuiReadLayout = () => Promise<TuiLayout | undefined> | TuiLayout | undefined;
+export type TuiWriteLayout = (layout: TuiLayout) => Promise<void> | void;
+
 export type TuiWorkspacePathKind = "directory" | "file";
 
 export type TuiWorkspacePathSuggestion = {
@@ -334,6 +341,9 @@ export type TuiOptions = {
   initialModel?: string;
   initialResult?: TuiSubmitPromptResult;
   initialThoughtLevel?: string;
+  // Local patch (composer-mouse-resize): the size the composer frame was last
+  // dragged to; the field starts there instead of at the stock size.
+  initialComposerRows?: number;
   // Local patch (adddir-command): additional working directories for this
   // process; shown as a count next to the composer folder badge.
   initialWorkingDirectories?: readonly string[];
@@ -377,6 +387,9 @@ export type TuiOptions = {
   subscribeThemeMode?: (listener: (mode: UiThemeMode) => void) => () => void;
   setTerminalBackgroundColor?: (color: string) => void;
   writeClipboardText?: TuiWriteClipboardText;
+  // Local patch (composer-mouse-resize): keeps the size the composer frame is
+  // dragged to for the next run; without it the size lasts for the session.
+  writeLayout?: TuiWriteLayout;
 };
 
 export type TuiStartupOptions = Pick<
@@ -384,6 +397,7 @@ export type TuiStartupOptions = Pick<
   | "initialMode"
   | "initialModel"
   | "initialThoughtLevel"
+  | "initialComposerRows"
   | "initialWorkingDirectories"
   | "loginRequired"
   | "locale"

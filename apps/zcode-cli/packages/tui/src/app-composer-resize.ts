@@ -9,9 +9,11 @@ import { capturePointer } from "./app-sidebar-scrollbar.js";
 /** The rows the editor of a field may have. */
 export type ComposerRowLimits = { max: number; min: number };
 
-/** A drag of the frame in progress: where it started and what it may do. */
+/** A drag of the frame in progress: where it started, what it may do and where it has got to. */
 export type ComposerFrameDrag = {
   limits: ComposerRowLimits;
+  // Set once the drag moved the border.
+  rows?: number;
   startY: number;
   startRows: number;
 };
@@ -25,11 +27,13 @@ export type ComposerFrameState = {
 /**
  * Mouse handlers of the composer frame. `read()` is asked at every event, so
  * the handlers stay the same while the field changes; `onResize` gets the rows
- * the editor is to show.
+ * the editor is to show while the border moves, and `onEnd` the rows a drag
+ * that moved the border ends with - once, however it ends.
  */
 export function createComposerFrameDrag(
   read: () => ComposerFrameState,
   onResize: (rows: number) => void,
+  onEnd?: (rows: number) => void,
 ): {
   mouseDown: (event: MouseEvent) => void;
   mouseDrag: (event: MouseEvent) => void;
@@ -38,7 +42,9 @@ export function createComposerFrameDrag(
 } {
   let drag: ComposerFrameDrag | undefined;
   const end = () => {
+    const finished = drag;
     drag = undefined;
+    if (finished?.rows !== undefined) onEnd?.(finished.rows);
   };
   return {
     mouseDown(event) {
@@ -70,7 +76,9 @@ export function createComposerFrameDrag(
       if (!drag || event.button !== 0) return;
       event.stopPropagation();
       event.preventDefault();
-      onResize(draggedEditorRows(drag, event.y));
+      const rows = draggedEditorRows(drag, event.y);
+      drag.rows = rows;
+      onResize(rows);
     },
     mouseOut: end,
     mouseUp: end,

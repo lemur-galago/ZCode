@@ -11,6 +11,7 @@ export type {
   TuiReplayWorkflowRuns,
   TuiListWorkspacePathSuggestions,
   TuiEffortOption,
+  TuiLayout,
   TuiModelOption,
   TuiOptions,
   TuiPromptAttachment,
@@ -18,6 +19,7 @@ export type {
   TuiRecallPreviousInput,
   TuiReadClipboardImage,
   TuiReadAccountQuota,
+  TuiReadLayout,
   TuiReadSubagents,
   TuiReadSubagentTranscript,
   TuiSubagentTranscriptSnapshot,
@@ -41,4 +43,5 @@ export type {
   TuiWorkspacePathSuggestion,
   TuiWorkspacePathSuggestionResult,
   TuiWriteClipboardText,
+  TuiWriteLayout,
 } from "./types.js";

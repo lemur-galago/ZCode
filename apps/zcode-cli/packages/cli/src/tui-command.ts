@@ -11,6 +11,8 @@ import { listCustomCommandsForTui, loadInitialTuiSessionMetadata } from "./tui-c
 import { createTuiSubmitPrompt } from "./tui-prompt-handler.js";
 import { loadTuiRuntime } from "./tui-runtime-loader.js";
 import { resolveTuiStartupLocale } from "./tui-startup-locale.js";
+// Local patch (composer-mouse-resize).
+import { createTuiLayoutStore, resolveTuiLayoutPath } from "./tui-layout-store.js";
 import { createWorkspacePathSuggestionProvider } from "./tui-workspace-paths.js";
 import { resolveWorkspaceGitBranch } from "./tui-workspace-git.js";
 import { createCliModeState, currentCliMode } from "./tui-command-state.js";
@@ -68,15 +70,20 @@ export const runTuiCommand = async (
       exitProcess: deps.exitProcess,
       process: deps.shutdownProcess,
     });
+    // Local patch (composer-mouse-resize): the size the composer frame was
+    // dragged to is kept between runs.
+    const tuiLayout =
+      deps.tuiLayoutStore ?? createTuiLayoutStore({ filePath: resolveTuiLayoutPath(deps) });
     try {
       return await runTui({
         loadStartupOptions: async () => {
-          const [metadata, customCommands, workspaceGitBranch] = await Promise.all([
+          const [metadata, customCommands, workspaceGitBranch, layout] = await Promise.all([
             loadInitialTuiSessionMetadata(promptHandler),
             listCustomCommandsForTui(deps).catch(() => undefined),
             (deps.resolveWorkspaceGitBranch ?? resolveWorkspaceGitBranch)({
               workspaceDirectory,
             }).catch(() => undefined),
+            tuiLayout.read(),
           ]);
           return {
             initialMode: currentCliMode(modeState),
@@ -90,6 +97,9 @@ export const runTuiCommand = async (
             // Local patch (adddir-command): seed the composer folder badge with
             // the process-level additional working directories.
             initialWorkingDirectories: metadata.workingDirectories,
+            // Local patch (composer-mouse-resize): the field starts at the size
+            // it was last dragged to.
+            initialComposerRows: layout?.composerRows,
             slashCommands: listSlashCommandSuggestions(customCommands, { workflowMode }),
             workspaceGitBranch,
           };
@@ -116,6 +126,9 @@ export const runTuiCommand = async (
         registerPermissionRequester: promptHandler.registerPermissionRequester,
         writeClipboardText:
           deps.writeClipboardText ?? createNodeClipboardTextWriter({ stdout: ctx.stdout }),
+        // Local patch (composer-mouse-resize): the field reports the size it
+        // was dragged to through this.
+        writeLayout: tuiLayout.write,
         stderr: ctx.stderr,
         stdin: ctx.stdin,
         stdout: ctx.stdout,
