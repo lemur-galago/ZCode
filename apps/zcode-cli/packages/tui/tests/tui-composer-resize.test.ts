@@ -16,6 +16,7 @@ import {
   inputPaneEditorRows,
   inputPaneHeight,
   inputPaneTextareaStyle,
+  storedComposerRows,
 } from "../src/app-input-pane.js";
 import { runTuiWithRenderer } from "../src/tui.js";
 import type { TuiOptions } from "../src/types.js";
@@ -207,6 +208,126 @@ test("only a plain left press on the top border row starts the drag", () => {
   dragTo(20, { button: 1 });
   assert.deepEqual(resized, [5, 2, 15]);
   handlers.mouseUp();
+});
+
+test("a drag that moved the border reports its last size once, however it ends", () => {
+  const frame = { ctx: {}, isDestroyed: false, y: 24 };
+  const ended: number[] = [];
+  const handlers = createComposerFrameDrag(
+    () => ({ editorRows: 2, frame: frame as unknown as Renderable, limits: { max: 15, min: 2 } }),
+    () => undefined,
+    (rows) => ended.push(rows),
+  );
+  const press = (y: number) => handlers.mouseDown(fakeEvent(y).event);
+  const dragTo = (y: number) => handlers.mouseDrag(fakeEvent(y).event);
+
+  // A press on the handle without a move is no drag.
+  press(24);
+  handlers.mouseUp();
+  assert.deepEqual(ended, []);
+
+  // Ended by the release: the size the border stopped at.
+  press(24);
+  dragTo(21);
+  dragTo(19);
+  handlers.mouseUp();
+  assert.deepEqual(ended, [7]);
+  handlers.mouseOut();
+  assert.deepEqual(ended, [7]);
+
+  // Ended by the pointer leaving the frame.
+  press(24);
+  dragTo(28);
+  handlers.mouseOut();
+  assert.deepEqual(ended, [7, 2]);
+
+  // A lost release: the next press ends the drag, once, and starts another
+  // that is not a drag.
+  press(24);
+  dragTo(20);
+  press(24);
+  assert.deepEqual(ended, [7, 2, 6]);
+  handlers.mouseUp();
+  assert.deepEqual(ended, [7, 2, 6]);
+});
+
+test("the kept size is used when it is a number, and never below the minimum", () => {
+  assert.equal(storedComposerRows(undefined), undefined);
+  assert.equal(storedComposerRows(9), 9);
+  assert.equal(storedComposerRows(1), INPUT_MIN_EDITOR_ROWS);
+  assert.equal(storedComposerRows(Number.NaN), undefined);
+  assert.equal(storedComposerRows("9" as unknown as number), undefined);
+});
+
+test("the field starts from the kept size and reports the size a drag ends with", async () => {
+  const writes: unknown[] = [];
+  let failWrites = false;
+
+  function Harness(): React.ReactElement {
+    return React.createElement(
+      "box",
+      { style: { flexDirection: "column", height: "100%", justifyContent: "flex-end" } },
+      React.createElement(InputPane, {
+        busy: false,
+        focused: true,
+        initialComposerRows: 9,
+        model: "test-model",
+        onInput: () => undefined,
+        onSubmit: () => undefined,
+        resetCursorToEndVersion: 0,
+        thoughtLevel: "max",
+        value: "",
+        writeLayout: (layout) => {
+          writes.push(layout);
+          if (failWrites) return Promise.reject(new Error("disk full"));
+          return undefined;
+        },
+      }),
+    );
+  }
+
+  let view: Awaited<ReturnType<typeof testRender>> | undefined;
+  await act(async () => {
+    view = await testRender(React.createElement(Harness), { height: 30, width: 60 });
+    await view.renderOnce();
+  });
+  const current = () => frameGeometry(view?.renderer);
+  const mouse = async (run: () => Promise<void>) => {
+    await act(async () => {
+      await run();
+    });
+    // React draws the update of an act once the act is over.
+    await act(async () => {
+      await view?.renderOnce();
+    });
+  };
+
+  try {
+    await mouse(async () => undefined);
+    // Nine rows of the editor from the first frame on, thirteen of the frame.
+    assert.deepEqual(current(), { bottom: 30, height: 13, top: 17 });
+    assert.deepEqual(writes, []);
+
+    // A click on the handle without a move keeps nothing.
+    await mouse(() => view?.mockMouse.click(30, 17, 0, { delayMs: 0 }));
+    assert.deepEqual(current(), { bottom: 30, height: 13, top: 17 });
+    assert.deepEqual(writes, []);
+
+    // A drag reports the size it ended with, once.
+    await mouse(() => view?.mockMouse.drag(30, 17, 30, 12, 0, { delayMs: 0 }));
+    assert.deepEqual(current(), { bottom: 30, height: 16, top: 14 });
+    assert.deepEqual(writes, [{ composerRows: 12 }]);
+
+    // A writer that fails is no trouble: the field still follows the pointer.
+    failWrites = true;
+    await mouse(() => view?.mockMouse.drag(30, 14, 30, 20, 0, { delayMs: 0 }));
+    assert.deepEqual(current(), { bottom: 30, height: 10, top: 20 });
+    assert.deepEqual(writes, [{ composerRows: 12 }, { composerRows: 6 }]);
+  } finally {
+    await act(async () => {
+      view?.renderer.destroy();
+    });
+  }
 });
 
 test("the top border of the field is dragged in a layout", async () => {
@@ -424,6 +545,73 @@ test("the top border of the composer is dragged in the running TUI", async () =>
     await drag(12, 29);
     assert.deepEqual(frame(), { bottom: 30, height: 10, top: 20 });
     assert.equal(transcriptHeight(), 18);
+  } finally {
+    await act(async () => {
+      resolveThemeMode("dark");
+      terminal.renderer.destroy();
+    });
+    await outcome;
+    environment.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
+  }
+});
+
+test("the running TUI starts from the kept size and reports a new one", async () => {
+  const environment = globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean };
+  const previousActEnvironment = environment.IS_REACT_ACT_ENVIRONMENT;
+  environment.IS_REACT_ACT_ENVIRONMENT = true;
+  const terminal = await createTestRenderer({
+    exitOnCtrlC: false,
+    height: 32,
+    screenMode: "alternate-screen",
+    targetFps: 30,
+    useThread: false,
+    width: 110,
+  });
+  let resolveThemeMode!: (mode: UiThemeMode) => void;
+  terminal.renderer.waitForThemeMode = () =>
+    new Promise<UiThemeMode>((resolve) => {
+      resolveThemeMode = resolve;
+    });
+  const writes: unknown[] = [];
+  const options: TuiOptions = {
+    initialComposerRows: 9,
+    locale: "en-US",
+    noColor: true,
+    stderr: process.stderr,
+    stdin: process.stdin,
+    stdout: process.stdout,
+    submitPrompt: async () => ({ response: "ok" }),
+    workspaceDirectory: "/test/workspace",
+    writeClipboardText: async () => undefined,
+    writeLayout: (layout) => {
+      writes.push(layout);
+    },
+  };
+  let outcome: Promise<number> | undefined;
+
+  await act(async () => {
+    outcome = runTuiWithRenderer(options, terminal.renderer);
+    await terminal.renderOnce();
+  });
+
+  try {
+    const frame = () => frameGeometry(terminal.renderer);
+    const transcriptHeight = () => findNode(terminal.renderer, "ScrollBoxRenderable")?.height;
+
+    // The first frame has the kept size: no flash of the stock field.
+    assert.deepEqual(frame(), { bottom: 30, height: 13, top: 17 });
+    assert.equal(transcriptHeight(), 15);
+    assert.deepEqual(writes, []);
+
+    // Up to the ceiling of the terminal, and reported.
+    await act(async () => {
+      await terminal.mockMouse.drag(40, 17, 40, 0, 0, { delayMs: 0 });
+    });
+    await act(async () => {
+      await terminal.renderOnce();
+    });
+    assert.deepEqual(frame(), { bottom: 30, height: 18, top: 12 });
+    assert.deepEqual(writes, [{ composerRows: 14 }]);
   } finally {
     await act(async () => {
       resolveThemeMode("dark");

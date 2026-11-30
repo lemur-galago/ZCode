@@ -1,7 +1,9 @@
 import type {
   TuiReadAccountQuota,
   TuiReadClipboardImage,
+  TuiReadLayout,
   TuiWriteClipboardText,
+  TuiWriteLayout,
 } from "@zcode/tui";
 import type { UiLocale } from "@zcode/i18n";
 import type { Logger } from "@zcode/contracts";
@@ -111,6 +113,11 @@ export interface RunDependencies extends PluginsCommandOverrides {
   // Local patch (account-quota-indicator): replaces the reader behind the
   // quota segment of the TUI status row (tests, embedders).
   readAccountQuota?: TuiReadAccountQuota;
+  // Local patch (composer-mouse-resize): replaces the file that keeps the
+  // size of the composer between runs (tests, embedders); a path alone points
+  // the default store at a file of the embedder's choosing.
+  tuiLayoutStore?: { read: TuiReadLayout; write: TuiWriteLayout };
+  tuiLayoutPath?: string;
   resolveLatestSession?: (
     options: ResolveLatestSessionOptions,
   ) => ReturnType<typeof resolveLatestSession>;
