@@ -79,7 +79,8 @@ export function ApprovalPanel({
   contentWidth?: number;
 }): React.ReactElement {
   if (approval.questionState) {
-    return h(QuestionPanel, { state: approval.questionState });
+    // Local patch (question-panel-height): the question panel measures its rows.
+    return h(QuestionPanel, { contentWidth, state: approval.questionState });
   }
 
   const rowContentWidth = normalizeApprovalContentWidth(contentWidth);
