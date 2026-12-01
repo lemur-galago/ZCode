@@ -51,7 +51,9 @@ import type {
   EditPendingInputOptions,
   EditPendingInputResult,
   LockPendingInputEditResult,
+  TurnStepInterruptResult,
 } from "../types.js";
+import { STEP_INTERRUPT_REASON } from "./turn-step-interrupt.js";
 import {
   attachGenUiContext,
   createRuntimeUserEntry,
@@ -1665,4 +1667,36 @@ export async function discardPersistedPendingSteerInputs(
   }
 
   return pendingInputs.length;
+}
+
+/**
+ * Local patch (terminal-steer-send-now): deliver a waiting input now. The step
+ * in flight (the model request or the tool batch) is cut short through the
+ * scope the loop armed for it; the loop then drains the waiting input and goes
+ * on with the same turn. With no step in flight the request is armed and the
+ * loop delivers the input before the next request. A turn that cannot take an
+ * input, or nothing waiting, is rejected and nothing changes.
+ */
+export function interruptActiveStepForSteer(
+  this: AgentRuntimeInternal,
+): TurnStepInterruptResult {
+  const activeTurn = this.activeTurn;
+  if (!activeTurn) return { kind: "rejected", reason: "no_active_turn" };
+  if (!activeTurn.steerable) return { kind: "rejected", reason: "turn_not_steerable" };
+  if (!this.hasInlineGuidePendingInput(activeTurn)) {
+    return { kind: "rejected", reason: "no_pending_input" };
+  }
+  const stepInterrupt = activeTurn.stepInterrupt;
+  const armed = stepInterrupt !== undefined && !stepInterrupt.signal.aborted;
+  if (armed) stepInterrupt.abort(STEP_INTERRUPT_REASON);
+  else activeTurn.steerInterruptArmed = true;
+  this.logger?.info("Queued input sent now", {
+    ...traceContextToLogContext(activeTurn.traceContext),
+    activeTurnKind: activeTurn.kind,
+    event: "turn.steer.send_now",
+    module: "core.runtime",
+    status: "waiting",
+    target: armed ? "active_step" : "next_request",
+  });
+  return { kind: "interrupting" };
 }

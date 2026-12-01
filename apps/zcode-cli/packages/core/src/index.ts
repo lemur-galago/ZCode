@@ -199,6 +199,7 @@ export type {
   AmendWorkflowRunSettingsInput,
   AmendWorkflowRunSettingsResult,
   TurnResult,
+  TurnStepInterruptResult,
   WorkspaceGenerateTextInput,
   WorkspaceGenerateTextResult,
   WorkspaceForkResult,

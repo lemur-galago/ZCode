@@ -15399,7 +15399,11 @@ describe("AgentRuntime tool loop", () => {
 
     expect(modelSignals).toHaveLength(2);
     expect(modelSignals[0]).toBeDefined();
-    expect(modelSignals[0]).toBe(modelSignals[1]);
+    // Local patch (terminal-steer-send-now): every model step listens to an
+    // abort scope of its own, so that a queued input can cut one step short;
+    // two requests of a turn no longer share one signal object. Each scope
+    // listens to the turn, so a Stop still reaches every request and tool.
+    expect(modelSignals[0]).not.toBe(modelSignals[1]);
     expect(modelSignals[0]).not.toBe(abortController.signal);
     expect(toolSignal).toBeDefined();
     expect(toolSignal).not.toBe(abortController.signal);

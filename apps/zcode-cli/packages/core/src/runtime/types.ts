@@ -646,6 +646,17 @@ export type PromptAdmissionReceipt =
       turnId: TurnId;
     }
   | TurnSteerResult;
+/**
+ * Local patch (terminal-steer-send-now): the outcome of interruptActiveStepForSteer().
+ * "interrupting" means the step in flight is being cut, or the request is armed
+ * for the next one; the loop then delivers the waiting input into the history.
+ */
+export type TurnStepInterruptResult =
+  | { kind: "interrupting" }
+  | {
+      kind: "rejected";
+      reason: "no_active_turn" | "turn_not_steerable" | "no_pending_input";
+    };
 
 export type ActiveTargetLoopTrigger = "manual" | "user-prompt" | "task-notification";
 
@@ -948,6 +959,11 @@ export interface ActiveTurnSteeringState {
   turnId: TurnId;
   /** 本轮的 inputId（与 TurnStarted.inputId 同源）；regular turn 在 beginActiveTurn 时记下。 */
   inputId?: string;
+  // Local patch (terminal-steer-send-now): the abort scope of the model request
+  // or tool batch running right now; the turn loop arms it for one step.
+  stepInterrupt?: AbortController;
+  /** A "send now" that arrived between two steps; the loop delivers it before the next request. */
+  steerInterruptArmed?: boolean;
 }
 
 export interface ActiveTurnStartReservation {

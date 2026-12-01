@@ -482,6 +482,24 @@ export function TuiApp({
     void submitValue("/compact");
   }, [approvalQueue.length, submitValue, subagents.selected]);
 
+  // Local patch (terminal-steer-send-now): the button of the queue panel. The
+  // runtime cuts the step in flight short and delivers the waiting input into
+  // the same turn; a refusal is only reported, nothing else changes. Enter
+  // keeps queueing as before.
+  const sendQueuedNow = useCallback(async () => {
+    if (subagents.selected || approvalQueue[0] || !options.sendQueuedNow) return;
+    setStatus("Sending the queued input now...");
+    const result = await options.sendQueuedNow().catch((error: unknown) => {
+      setStatus(`Input not sent now: ${error instanceof Error ? error.message : String(error)}.`);
+      return undefined;
+    });
+    if (result?.kind === "interrupting") setStatus("Queued input is being delivered now.");
+    else if (result?.reason === "no_pending_input") setStatus("Nothing is queued.");
+    else if (result?.reason === "turn_not_steerable")
+      setStatus("This turn cannot take the input now.");
+    else if (result) setStatus("Nothing is running.");
+  }, [approvalQueue.length, options.sendQueuedNow, setStatus, subagents.selected]);
+
   // Local patch (adddir-command): clicking the ➕ glyph next to the composer
   // folder badge opens the native folder picker (Windows FolderBrowserDialog
   // via powershell -STA); the chosen path is submitted as `/adddir "<path>"`
@@ -661,6 +679,9 @@ export function TuiApp({
     onStatusModelClick: cycleStatusModel,
     onStatusEffortClick: cycleStatusEffort,
     onStatusCompactClick: submitStatusCompact,
+    // Local patch (terminal-steer-send-now): the button is drawn only when the
+    // host provides the operation.
+    onSendQueuedNow: options.sendQueuedNow ? sendQueuedNow : undefined,
     // Local patch (process-memory-indicator).
     processMemory,
     statusNotice,

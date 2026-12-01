@@ -18,21 +18,35 @@ const QUEUED_INPUT_ROW_HEIGHT = 1;
 const QUEUED_INPUT_INDEX_WIDTH = 4;
 const QUEUED_INPUT_FALLBACK_CONTENT_WIDTH = 80;
 const QUEUED_INPUT_MIN_CONTENT_WIDTH = 12;
+// Local patch (terminal-steer-send-now): the button of the queue panel. One
+// click asks the runtime to cut the step in flight short (the model request or
+// the running tool batch) and to deliver the waiting input into the same turn.
+// A mouse-only control on purpose: no key can trigger it by accident, and the
+// plain Enter keeps queueing as before.
+const QUEUED_SEND_NOW_ROW_HEIGHT = 1;
+export const QUEUED_SEND_NOW_LABEL = "[ Send now ]";
+export const QUEUED_SEND_NOW_HINT = "cuts the current step short";
+
+type QueuedSendNowHandler = () => void;
 
 export function QueuedInputPanel({
   contentWidth,
   copy = DEFAULT_TUI_COPY,
   inputs,
+  onSendQueuedNow,
 }: {
   contentWidth?: number;
   copy?: TuiCopy;
   inputs: QueuedInput[];
+  // Local patch (terminal-steer-send-now): without the handler no button is drawn.
+  onSendQueuedNow?: QueuedSendNowHandler;
 }): React.ReactElement | null {
   if (inputs.length === 0) return null;
 
   const visible = inputs.slice(0, QUEUED_INPUT_VISIBLE_COUNT);
   const hiddenCount = Math.max(0, inputs.length - visible.length);
   const rowContentWidth = normalizeQueuedInputContentWidth(contentWidth);
+  const sendNow = onSendQueuedNow !== undefined;
 
   return h(
     "box",
@@ -43,7 +57,7 @@ export function QueuedInputPanel({
         border: true,
         borderColor: palette.border,
         flexDirection: "column",
-        height: queuedInputPanelHeight(inputs.length),
+        height: queuedInputPanelHeight(inputs.length, sendNow),
         marginBottom: 1,
         paddingLeft: 1,
         paddingRight: 1,
@@ -62,6 +76,7 @@ export function QueuedInputPanel({
     hiddenCount > 0
       ? h("text", { key: "more", style: { fg: palette.muted } }, copy.input.queuedMore(hiddenCount))
       : null,
+    sendNow ? queuedInputSendNowRow(onSendQueuedNow) : null,
   );
 }
 
@@ -94,14 +109,43 @@ export function removeQueuedInputs(current: QueuedInput[], ids: readonly string[
   return current.filter((input) => !idsToRemove.has(input.id));
 }
 
-function queuedInputPanelHeight(inputCount: number): number {
+function queuedInputPanelHeight(inputCount: number, sendNow = false): number {
   const visibleCount = Math.min(Math.max(0, inputCount), QUEUED_INPUT_VISIBLE_COUNT);
   const hiddenRows = inputCount > visibleCount ? 1 : 0;
   return (
     QUEUED_INPUT_PANEL_CHROME_ROWS +
     QUEUED_INPUT_HINT_ROWS +
     visibleCount * QUEUED_INPUT_ROW_HEIGHT +
-    hiddenRows
+    hiddenRows +
+    (sendNow ? QUEUED_SEND_NOW_ROW_HEIGHT : 0)
+  );
+}
+
+// Local patch (terminal-steer-send-now): the bracketed label is the click
+// target; the muted explanation next to it takes no click. The handler stops
+// the event, as the segments of the status row do, so that the press does not
+// move the focus or start a selection.
+function queuedInputSendNowRow(onMouseDown: QueuedSendNowHandler): React.ReactElement {
+  return h(
+    "box",
+    { style: { flexDirection: "row", height: QUEUED_SEND_NOW_ROW_HEIGHT, width: "100%" } },
+    h(
+      "text",
+      {
+        onMouseDown: (event: { preventDefault: () => void; stopPropagation: () => void }) => {
+          event.preventDefault();
+          event.stopPropagation();
+          onMouseDown();
+        },
+        style: { fg: palette.accent, flexShrink: 0 },
+      },
+      QUEUED_SEND_NOW_LABEL,
+    ),
+    h(
+      "text",
+      { style: { fg: palette.muted, flexShrink: 1, minWidth: 1 } },
+      ` ${QUEUED_SEND_NOW_HINT}`,
+    ),
   );
 }
 

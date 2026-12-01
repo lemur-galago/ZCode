@@ -22,6 +22,9 @@ import {
 import { persistToolModelStepFinish } from "./turn-step-finish.js";
 import { mcpToolPartMetadata } from "./tool-part-metadata.js";
 import { drainInlineGuideForNextRequest } from "./turn-guide-drain.js";
+// Local patch (terminal-steer-send-now): the tool batch listens to the scope of
+// its step, so that a queued input can cut the batch short without a Stop.
+import { stepAbortSignalOf } from "./turn-step-interrupt.js";
 import { handleToolCallAnomalyWarnings } from "./turn-tool-warnings.js";
 import type { RegularTurnLoopState } from "./turn-loop-state.js";
 import {
@@ -172,7 +175,7 @@ export async function executeToolCallsForModelStep(
       automationTurn: isAutomationMutationRestrictedTurn(state),
       automationId: state.automationId,
       offPeakTurn: isOffPeakCreateRestrictedTurn(state),
-      signal: state.turnAbortSignal,
+      signal: stepAbortSignalOf(state),
       traceContext: options.modelTraceContext,
       subagentModelOverride: state.subagentModelOverride,
       model: state.model,
@@ -181,7 +184,7 @@ export async function executeToolCallsForModelStep(
       onBatchStart: async (toolCallIds) => {
         // 已取消的 batch 仍由 executor 返回 cancelled results，但不能把从未进入
         // handler 的 tool parts 误标记为 running。
-        if (state.turnAbortSignal?.aborted) return;
+        if (stepAbortSignalOf(state).aborted) return;
         for (const toolCallId of toolCallIds) {
           const toolCall = toolCallById.get(toolCallId as ToolCallId);
           if (!toolCall) continue;
@@ -266,6 +269,9 @@ export async function executeToolCallsForModelStep(
     await persistToolModelStepFinish(this, state, options);
     throwIfTurnAborted(state.turnAbortSignal);
   }
+  // Local patch (terminal-steer-send-now): a batch cut by "send now" is not a
+  // Stop. Its cancelled results are settled above; the path below drains the
+  // waiting input and the same turn goes on with another request.
 
   const stopTurnResult = results.find((result) => result.turnControl?.stopTurnAfterResult === true);
   if (stopTurnResult) {

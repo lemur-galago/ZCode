@@ -25,6 +25,7 @@ import type {
   TurnInputIntentMetadata,
   TurnSteerRejectReason,
   TurnSteerResult,
+  TurnStepInterruptResult,
   TurnId,
   ContextSourceSnapshot,
   TurnState,
@@ -127,6 +128,8 @@ export interface AgentRuntimeCoreMethods {
   getActiveTurnInfo(): ActiveTurnInfo | undefined;
   enqueueDeferredInput(input: string | TurnSteerInput): Promise<TurnSteerResult>;
   steerTurn(input: string | TurnSteerInput): Promise<TurnSteerResult>;
+  /** Local patch (terminal-steer-send-now): cut the step in flight short, so that a waiting input is delivered now; the turn goes on. */
+  interruptActiveStepForSteer(): TurnStepInterruptResult;
   beginActiveTurn(
     turnId: TurnId,
     traceContext: TraceContext,

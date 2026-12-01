@@ -8,6 +8,7 @@ import type {
   TuiRecallPreviousInput,
   TuiRegisterPermissionRequester,
   TuiSendInput,
+  TuiSendQueuedNow,
   TuiSetMode,
   TuiSessionMetadata,
   TuiSubmitPrompt,
@@ -30,6 +31,7 @@ export type TuiPromptHandler = TuiSubmitPrompt & {
   listModelOptions?: () => Promise<readonly TuiModelOption[]>;
   recallPreviousInput?: TuiRecallPreviousInput;
   sendInput?: TuiSendInput;
+  sendQueuedNow?: TuiSendQueuedNow;
   setMode?: TuiSetMode;
   subscribeSessionEvents?: TuiSubscribeSessionEvents;
 };

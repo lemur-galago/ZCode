@@ -36,6 +36,7 @@ import {
 } from "../../agent/message-history.js";
 import type { AgentRuntimeInternal } from "../internal.js";
 import { runModelBackedTurnStep } from "./turn-model-step.js";
+import { drainInlineGuideForNextRequest } from "./turn-guide-drain.js";
 import { latestContextTokens, querySourceForTask } from "./turn-model-step-usage.js";
 import { inputRoleOf, isRealUserPrompt } from "../helpers/provider-entry-origins.js";
 import {
@@ -72,6 +73,15 @@ export async function runRegularTurnLoop(
   while (true) {
     throwIfTurnAborted(state.turnAbortSignal);
     refreshOffPeakTurnAfterTakeover(this, state);
+    // Local patch (terminal-steer-send-now): a "send now" that arrived between
+    // two steps needs no interrupt: the waiting input goes into the request
+    // that is being prepared now.
+    if (state.activeTurn?.steerInterruptArmed) {
+      state.activeTurn.steerInterruptArmed = false;
+      if (state.modelStepCount > 0 && (await drainInlineGuideForNextRequest(this, state))) {
+        state.normalInputPreparationPending = "text_guide";
+      }
+    }
     const outputTokenRecoveryActive = state.turnRequestState.outputTokenContinuationCount > 0;
     // guide 只允许由完整 tool result batch 设置这个一次性诊断；普通 queue 不在
     // model roundtrip 起点消费，避免把未来 turn 错并入当前 product turn。

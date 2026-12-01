@@ -17,17 +17,7 @@ import {
   TurnMachineImpl,
 } from "../deps.js";
 import type { MessageId, ModelNetworkStatusEvent, ModelToolContract } from "../deps.js";
-import {
-  buildAssistantEntries,
-  createRuntimeAssistantEntry,
-  type RuntimeMessageEntry,
-} from "../../agent/message-history.js";
-import {
-  createProviderToolRoundEntries,
-  orderedAssistantHistoryBlocks,
-  providerToolRoundsCompactGroupKey,
-  withCompactGroupKey,
-} from "../provider-tool-rounds/contract.js";
+import { type RuntimeMessageEntry } from "../../agent/message-history.js";
 import {
   createContentFilteredModelResultError,
   createModelContextExceededFinishError,
@@ -59,7 +49,15 @@ import {
   persistOutputTokenLimitErrorCarrier,
 } from "./turn-stop.js";
 import { createStreamingToolCoordinator } from "./streaming-tool-coordinator.js";
-import { persistCancelledStreamSnapshot } from "./cancelled-stream-persistence.js";
+// Local patch (terminal-steer-send-now): the per-step abort scope and the
+// settlement of a step that "send now" cut short.
+import { commitInterruptedStreamSnapshot } from "./cancelled-stream-persistence.js";
+import {
+  armStepInterrupt,
+  isStepInterrupted,
+  settleStepInterruptedModelStep,
+  stepAbortSignalOf,
+} from "./turn-step-interrupt.js";
 import { persistTextBlockParts } from "./message-persistence.js";
 import {
   beginStartPlanBusyAdmissionRetryAttempt,
@@ -96,7 +94,6 @@ import {
   appendOutputTokenContinuation,
   classifyOutputTokenContinuation,
   commitAssistantToTurnRequest,
-  commitTurnRequestEntries,
   completeOutputTokenRecovery,
   hasAssistantReasoningContent,
   OUTPUT_TOKEN_LIMIT_ERROR_MESSAGE,
@@ -119,35 +116,42 @@ export async function runModelBackedTurnStep(
   },
 ): Promise<ModelStepResult> {
   const assistantMessageId = createMessageId();
+  // Local patch (terminal-steer-send-now): every step listens to a scope of its
+  // own, so that a queued input can cut this step short without ending the turn.
+  const stepInterrupt = armStepInterrupt(state);
   const stepTelemetry = this.agentTelemetry.step({
     stepId: assistantMessageId,
     stepIndex: state.modelStepCount,
   });
-  return stepTelemetry.run(async () => {
-    try {
-      const result = await runModelBackedTurnStepImpl.call(
-        this,
-        state,
-        options,
-        assistantMessageId,
-      );
-      stepTelemetry.finishCompleted(
-        result === "output_continuation"
-          ? "model_completed"
-          : result === "continue"
-            ? "tool_requested"
-            : "turn_completed",
-      );
-      return result;
-    } catch (error) {
-      if (isTurnCancellationError(error, state.turnAbortSignal)) {
-        stepTelemetry.finishCancelled("abort_signal");
-      } else {
-        stepTelemetry.finishFailed("unhandled", "unknown", error);
+  try {
+    return await stepTelemetry.run(async () => {
+      try {
+        const result = await runModelBackedTurnStepImpl.call(
+          this,
+          state,
+          options,
+          assistantMessageId,
+        );
+        stepTelemetry.finishCompleted(
+          result === "output_continuation"
+            ? "model_completed"
+            : result === "continue"
+              ? "tool_requested"
+              : "turn_completed",
+        );
+        return result;
+      } catch (error) {
+        if (isTurnCancellationError(error, state.turnAbortSignal)) {
+          stepTelemetry.finishCancelled("abort_signal");
+        } else {
+          stepTelemetry.finishFailed("unhandled", "unknown", error);
+        }
+        throw error;
       }
-      throw error;
-    }
-  });
+    });
+  } finally {
+    stepInterrupt.release();
+  }
 }
 
 async function runModelBackedTurnStepImpl(
@@ -254,7 +258,7 @@ async function runModelBackedTurnStepImpl(
       modelMaxOutputTokens: executionMaxOutputTokens,
     });
     result = await this.runModelTextRequest({
-      abortSignal: state.turnAbortSignal,
+      abortSignal: stepAbortSignalOf(state),
       assistantMessageId,
       events: state.events,
       maxOutputTokens: resolveModelStepMaxOutputTokens({
@@ -286,6 +290,10 @@ async function runModelBackedTurnStepImpl(
     throwIfTurnAborted(state.turnAbortSignal);
   } catch (error) {
     let finalError = error;
+    // Local patch (terminal-steer-send-now): the request was cut to deliver a
+    // queued input, not because the turn was stopped. Keep what arrived, hand
+    // the input to the next request and go on with the same turn.
+    const stepInterrupted = isStepInterrupted(state);
     await recordMainTurnModelUsage(this, state, {
       assistantMessageId,
       error: finalError,
@@ -293,8 +301,18 @@ async function runModelBackedTurnStepImpl(
       modelTraceContext,
       networkEventStartIndex,
       startedAt: modelStartedAt,
-      status: state.turnAbortSignal.aborted ? "cancelled" : "error",
+      status: stepInterrupted || state.turnAbortSignal.aborted ? "cancelled" : "error",
     });
+    if (stepInterrupted) {
+      await settleStepInterruptedModelStep(this, state, {
+        assistantCreatedAt,
+        assistantMessageId,
+        modelTraceContext,
+        snapshot: latestStreamSnapshot,
+        streamingToolCoordinator,
+      });
+      return "continue";
+    }
     const failedRequestId = latestFailedModelRequestId ?? latestModelRequestId;
     // 执行 Selection 的声明式退回必须先于同模型 stream recovery：明确归因到加速 provider/network
     // 边界的请求失败都要退回会话模型（spec §2.2）。若 recovery 在前，流中断后会先在加速模型上
@@ -458,59 +476,12 @@ async function runModelBackedTurnStepImpl(
       state.turnAbortSignal.aborted &&
       isTurnCancellationError(finalError, state.turnAbortSignal)
     ) {
-      await persistCancelledStreamSnapshot(this, {
+      await commitInterruptedStreamSnapshot(this, state, {
         assistantCreatedAt,
         assistantMessageId,
         snapshot: latestStreamSnapshot,
         traceContext: modelTraceContext,
       });
-      const reasoning = latestStreamSnapshot.reasoning.filter(hasAssistantReasoningContent);
-      const modelRef = state.model
-        ? { providerId: state.model.providerId, modelId: state.model.modelId }
-        : undefined;
-      const orderedBlocks = orderedAssistantHistoryBlocks(latestStreamSnapshot);
-      if (orderedBlocks) {
-        // 有序快照与冷恢复共用 buildAssistantEntries；本地工具仍不进入（已知差异，见 spec）。
-        const entries = buildAssistantEntries({
-          blocks: orderedBlocks,
-          model: modelRef,
-          groupKey: providerToolRoundsCompactGroupKey(latestStreamSnapshot.providerToolRounds),
-        });
-        commitTurnRequestEntries(this, state.turnRequestState, entries);
-        if (entries.length > 0) recordModelHistoryRound(state);
-      }
-      // 已收起的服务端内置工具轮在流中就已落盘，取消时同样要进入 live history。
-      const providerRoundEntries = createProviderToolRoundEntries(
-        latestStreamSnapshot.providerToolRounds,
-        modelRef,
-        hasAssistantReasoningContent,
-      );
-      const hasCurrentRound = latestStreamSnapshot.text.length > 0 || reasoning.length > 0;
-      if (!orderedBlocks && (hasCurrentRound || providerRoundEntries.length > 0)) {
-        // 取消时 durable snapshot 已经持久化，但成功路径的 live history commit
-        // 和 historyRoundCount 不会执行，导致当前进程与 cold resume 的 provider history 不一致。
-        commitTurnRequestEntries(
-          this,
-          state.turnRequestState,
-          withCompactGroupKey(
-            [
-              ...providerRoundEntries,
-              ...(hasCurrentRound
-                ? [
-                    createRuntimeAssistantEntry(
-                      latestStreamSnapshot.text,
-                      undefined,
-                      reasoning,
-                      modelRef,
-                    ),
-                  ]
-                : []),
-            ],
-            providerToolRoundsCompactGroupKey(latestStreamSnapshot.providerToolRounds),
-          ),
-        );
-        recordModelHistoryRound(state);
-      }
     }
     const finalErrorRecord =
       finalError && typeof finalError === "object"
