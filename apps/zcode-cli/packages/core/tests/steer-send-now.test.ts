@@ -17,8 +17,9 @@ import { createToolRegistry } from "../src/tool/registry.js";
 import { STEP_INTERRUPTED_FINISH } from "../src/runtime/methods/turn-step-interrupt.js";
 
 // Local patch (terminal-steer-send-now): "send now" for a queued input cuts the
-// step in flight short and delivers the input into the SAME turn: no Stop, no
-// interrupt marker, one TurnComplete(success) at the end.
+// step in flight short and delivers THAT input into the SAME turn: no Stop, no
+// interrupt marker, one TurnComplete(success) at the end. The other queued
+// inputs keep their places.
 
 const INTERRUPT_MARKER = "[Request interrupted by user]";
 const USAGE = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
@@ -63,6 +64,22 @@ function textStream(id: string, text: string): ModelEvent[] {
   ];
 }
 
+async function queueGuide(
+  runtime: ReturnType<typeof createTestAgentRuntime>,
+  input: string,
+): Promise<string> {
+  const queued = await runtime.steerTurn({ input, delivery: "guide" });
+  if (queued.kind !== "queued") throw new Error(`the input was not queued: ${queued.kind}`);
+  return queued.pendingInputId;
+}
+
+const drainedInputIds = (
+  events: readonly { type: string; payload: unknown }[],
+): string[][] =>
+  events
+    .filter((event) => event.type === SessionEventType.TurnSteerDrained)
+    .map((event) => (event.payload as { pendingInputIds: string[] }).pendingInputIds);
+
 describe("send now for a queued input", () => {
   it("cuts the model request short, keeps its text and goes on with the same turn", async () => {
     const sessionId = createSessionId("steer-send-now-model-step");
@@ -97,10 +114,8 @@ describe("send now for a queued input", () => {
     try {
       const turn = runtime.executeTurn("first prompt");
       await firstStreamStarted.promise;
-      expect(await runtime.steerTurn({ input: "queued input", delivery: "guide" })).toMatchObject(
-        { kind: "queued" },
-      );
-      expect(runtime.interruptActiveStepForSteer()).toEqual({ kind: "interrupting" });
+      const pendingInputId = await queueGuide(runtime, "queued input");
+      expect(runtime.interruptActiveStepForSteer({ pendingInputId })).toEqual({ kind: "interrupting" });
 
       await expect(turn).resolves.toMatchObject({ response: "done after the input" });
     } finally {
@@ -186,8 +201,8 @@ describe("send now for a queued input", () => {
     try {
       const turn = runtime.executeTurn("first prompt");
       await firstStreamStarted.promise;
-      await runtime.steerTurn({ input: "queued input", delivery: "guide" });
-      expect(runtime.interruptActiveStepForSteer()).toEqual({ kind: "interrupting" });
+      const pendingInputId = await queueGuide(runtime, "queued input");
+      expect(runtime.interruptActiveStepForSteer({ pendingInputId })).toEqual({ kind: "interrupting" });
       await expect(turn).resolves.toMatchObject({ response: "done after the input" });
     } finally {
       runtime.beginShutdown();
@@ -204,6 +219,75 @@ describe("send now for a queued input", () => {
         .filter((part) => part.messageID === cutMessage!.id && part.type === "reasoning")
         .map((part) => part.text),
     ).toEqual(["thinking about it"]);
+  });
+
+  it("delivers only the input the send now named; the rest follow at the next boundary", async () => {
+    // Regression (2026-12-01): naming the second input delivered the first one
+    // as well. The drain after the cut must take only the named input; the
+    // others keep their places in the queue.
+    const sessionId = createSessionId("steer-send-now-one-of-two");
+    const eventStore = createTestSessionEventStore();
+    const firstStreamStarted = deferred<void>();
+    const requests: ModelRequest[] = [];
+    const runtime = createTestAgentRuntime(
+      sessionId,
+      { mode: "yolo", modelStreaming: "on", titleGeneration: { enabled: false } },
+      {
+        eventStore,
+        modelFactory: createTestModelFactory({
+          async generateText() {
+            throw new Error("the main turn streams");
+          },
+          async *streamText(request) {
+            requests.push(request);
+            if (requests.length === 1) {
+              yield { id: "first", type: "text_start" } as ModelEvent;
+              yield { id: "first", type: "text_delta", text: "partial answer" } as ModelEvent;
+              firstStreamStarted.resolve();
+              await waitForAbort(request.abortSignal);
+              throw Object.assign(new Error("aborted"), { name: "AbortError" });
+            }
+            yield* textStream(
+              `step-${requests.length}`,
+              requests.length === 2 ? "after the second input" : "done",
+            );
+          },
+        }),
+      },
+    );
+    let firstId: string | undefined;
+    let secondId: string | undefined;
+    try {
+      const turn = runtime.executeTurn("first prompt");
+      await firstStreamStarted.promise;
+      firstId = await queueGuide(runtime, "first queued input");
+      secondId = await queueGuide(runtime, "second queued input");
+      // The user names the second one.
+      expect(runtime.interruptActiveStepForSteer({ pendingInputId: secondId })).toEqual({
+        kind: "interrupting",
+      });
+      await expect(turn).resolves.toMatchObject({ response: "done" });
+    } finally {
+      runtime.beginShutdown();
+    }
+
+    // The request after the cut carries only the named input.
+    expect(requests).toHaveLength(3);
+    expect(userTexts(requests[1]!.messages)).toEqual(["first prompt", "second queued input"]);
+    // The first input kept its place and follows at the next boundary.
+    expect(userTexts(requests[2]!.messages)).toEqual([
+      "first prompt",
+      "second queued input",
+      "first queued input",
+    ]);
+
+    const events = await eventStore.getEvents(sessionId);
+    expect(drainedInputIds(events)).toEqual([[secondId], [firstId]]);
+    const types = events.map((event) => event.type);
+    expect(types).not.toContain(SessionEventType.TurnError);
+    expect(types.filter((type) => type === SessionEventType.TurnStarted)).toHaveLength(1);
+    expect(types.at(-1)).toBe(SessionEventType.TurnComplete);
+    expect(events.at(-1)!.payload).toMatchObject({ resultType: "success" });
   });
 
   it("cuts a running tool short, delivers the input and goes on with the same turn", async () => {
@@ -262,10 +346,8 @@ describe("send now for a queued input", () => {
     try {
       const turn = runtime.executeTurn("run the tool");
       await toolStarted.promise;
-      expect(await runtime.steerTurn({ input: "queued input", delivery: "guide" })).toMatchObject(
-        { kind: "queued" },
-      );
-      expect(runtime.interruptActiveStepForSteer()).toEqual({ kind: "interrupting" });
+      const pendingInputId = await queueGuide(runtime, "queued input");
+      expect(runtime.interruptActiveStepForSteer({ pendingInputId })).toEqual({ kind: "interrupting" });
       await toolAborted.promise;
 
       await expect(turn).resolves.toMatchObject({ response: "done after the input" });
@@ -290,6 +372,95 @@ describe("send now for a queued input", () => {
     expect(types.filter((type) => type === SessionEventType.TurnSteerDrained)).toHaveLength(1);
   });
 
+  it("cuts a running tool short and delivers only the input the send now named", async () => {
+    // Regression (2026-12-01): the drain after a cut tool batch is the one that
+    // follows the settled batch; it must take only the named input as well.
+    const sessionId = createSessionId("steer-send-now-tool-step-one-of-two");
+    const eventStore = createTestSessionEventStore();
+    const registry = createToolRegistry();
+    const toolStarted = deferred<void>();
+    const toolAborted = deferred<void>();
+    registry.register({
+      inputSchema: {},
+      metadata: {
+        concurrentSafe: true,
+        destructive: false,
+        name: "LongRunningTool",
+        needsApproval: false,
+        readOnly: false,
+        riskLevel: "low",
+        sideEffectScope: "none",
+      },
+      handler: async (_input: unknown, context: ToolExecutionContext) => {
+        toolStarted.resolve();
+        await waitForAbort(context.abortSignal);
+        toolAborted.resolve();
+        throw new Error("tool cancelled");
+      },
+    });
+    const requests: ModelRequest[] = [];
+    const runtime = createTestAgentRuntime(
+      sessionId,
+      { mode: "yolo", titleGeneration: { enabled: false }, workingDirectory: "/tmp/steer-send-now" },
+      {
+        eventStore,
+        toolRegistry: registry,
+        modelFactory: createTestModelFactory({
+          async generateText(request) {
+            requests.push(request);
+            if (requests.length === 1) {
+              return {
+                finishReason: "tool-calls",
+                providerMetadata: undefined,
+                text: "",
+                toolCalls: [{ id: "call-long", name: "LongRunningTool", input: {} }],
+                usage: USAGE,
+              };
+            }
+            return {
+              finishReason: "stop",
+              providerMetadata: undefined,
+              text: requests.length === 2 ? "after the second input" : "done",
+              usage: USAGE,
+            };
+          },
+        }),
+      },
+    );
+    let firstId: string | undefined;
+    let secondId: string | undefined;
+    try {
+      const turn = runtime.executeTurn("run the tool");
+      await toolStarted.promise;
+      firstId = await queueGuide(runtime, "first queued input");
+      secondId = await queueGuide(runtime, "second queued input");
+      expect(runtime.interruptActiveStepForSteer({ pendingInputId: secondId })).toEqual({
+        kind: "interrupting",
+      });
+      await toolAborted.promise;
+
+      await expect(turn).resolves.toMatchObject({ response: "done" });
+    } finally {
+      runtime.beginShutdown();
+    }
+
+    expect(requests).toHaveLength(3);
+    expect(userTexts(requests[1]!.messages)).toEqual(["run the tool", "second queued input"]);
+    expect(userTexts(requests[2]!.messages)).toEqual([
+      "run the tool",
+      "second queued input",
+      "first queued input",
+    ]);
+
+    const events = await eventStore.getEvents(sessionId);
+    expect(drainedInputIds(events)).toEqual([[secondId], [firstId]]);
+    const types = events.map((event) => event.type);
+    expect(types).not.toContain(SessionEventType.TurnError);
+    expect(types.filter((type) => type === SessionEventType.TurnStarted)).toHaveLength(1);
+    expect(types.at(-1)).toBe(SessionEventType.TurnComplete);
+    expect(events.at(-1)!.payload).toMatchObject({ resultType: "success" });
+  });
+
   it("rejects a send now that has nothing to deliver and changes nothing", async () => {
     const sessionId = createSessionId("steer-send-now-rejected");
     const eventStore = createTestSessionEventStore();
@@ -312,15 +483,24 @@ describe("send now for a queued input", () => {
         }),
       },
     );
+    let pendingInputId: string | undefined;
     try {
-      expect(runtime.interruptActiveStepForSteer()).toEqual({
+      expect(runtime.interruptActiveStepForSteer({ pendingInputId: "missing" })).toEqual({
         kind: "rejected",
         reason: "no_active_turn",
       });
       const turn = runtime.executeTurn("first prompt");
       await firstStreamStarted.promise;
       // A turn is running, but nothing is waiting in its queue.
-      expect(runtime.interruptActiveStepForSteer()).toEqual({
+      expect(runtime.interruptActiveStepForSteer({ pendingInputId: "missing" })).toEqual({
+        kind: "rejected",
+        reason: "no_pending_input",
+      });
+      // Regression (2026-12-01): an input is waiting, but the named id is not in
+      // the queue: refused as well, and the waiting input and the request in
+      // flight are left alone.
+      pendingInputId = await queueGuide(runtime, "queued input");
+      expect(runtime.interruptActiveStepForSteer({ pendingInputId: "missing" })).toEqual({
         kind: "rejected",
         reason: "no_pending_input",
       });
@@ -331,5 +511,7 @@ describe("send now for a queued input", () => {
     }
     const events = await eventStore.getEvents(sessionId);
     expect(events.at(-1)!.payload).toMatchObject({ resultType: "success" });
+    // The queued input was delivered by the ordinary boundary, not by the refused send now.
+    expect(drainedInputIds(events)).toEqual([[pendingInputId]]);
   });
 });

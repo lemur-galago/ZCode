@@ -1,5 +1,8 @@
 import type { ToolSearchMode } from "@zcode/contracts";
-import { stat, type Stats } from "node:fs/promises";
+// Stats is a type of node:fs; the Node types this package resolves do not
+// export it from node:fs/promises.
+import type { Stats } from "node:fs";
+import { stat } from "node:fs/promises";
 import { isAbsolute, resolve } from "node:path";
 import { getDefaultConfigPath, updateUiLocaleInFileConfig } from "@zcode/adapters/config";
 import type { SessionEvent } from "@zcode/contracts";
@@ -440,14 +443,15 @@ export function createTuiSubmitPrompt(
     );
   };
 
-  // Local patch (terminal-steer-send-now): the queue panel's button. The
-  // runtime cuts the step in flight short and delivers the waiting input.
-  submitPrompt.sendQueuedNow = async () => {
+  // Local patch (terminal-steer-send-now): the button of a row of the queue
+  // panel. The runtime cuts the step in flight short and delivers the queued
+  // input that row named.
+  submitPrompt.sendQueuedNow = async (pendingInputId) => {
     const activeApp = await getApp();
     if (!activeApp.interruptActiveStepForSteer) {
       return { kind: "rejected" as const, reason: "no_active_turn" as const };
     }
-    return activeApp.interruptActiveStepForSteer();
+    return activeApp.interruptActiveStepForSteer({ pendingInputId });
   };
 
   attachTuiAppQueries(submitPrompt, getApp, {

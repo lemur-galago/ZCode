@@ -128,8 +128,8 @@ export interface AgentRuntimeCoreMethods {
   getActiveTurnInfo(): ActiveTurnInfo | undefined;
   enqueueDeferredInput(input: string | TurnSteerInput): Promise<TurnSteerResult>;
   steerTurn(input: string | TurnSteerInput): Promise<TurnSteerResult>;
-  /** Local patch (terminal-steer-send-now): cut the step in flight short, so that a waiting input is delivered now; the turn goes on. */
-  interruptActiveStepForSteer(): TurnStepInterruptResult;
+  /** Local patch (terminal-steer-send-now): cut the step in flight short, so that the queued input the row named is delivered now; the turn goes on. */
+  interruptActiveStepForSteer(options: { pendingInputId: string }): TurnStepInterruptResult;
   beginActiveTurn(
     turnId: TurnId,
     traceContext: TraceContext,
@@ -163,6 +163,8 @@ export interface AgentRuntimeCoreMethods {
     activeTurn: ActiveTurnSteeringState;
     events: SessionEvent[];
     traceContext: TraceContext;
+    /** Local patch (terminal-steer-send-now): "send now" names one input; only it leaves the queue. */
+    onlyPendingInputId?: string;
   }): Promise<DrainedPendingInputDiagnostics | undefined>;
   enqueueRuntimeCommand(command: RuntimeCommand): void;
   drainRuntimeCommandQueue(): Promise<void>;

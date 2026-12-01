@@ -964,6 +964,12 @@ export interface ActiveTurnSteeringState {
   stepInterrupt?: AbortController;
   /** A "send now" that arrived between two steps; the loop delivers it before the next request. */
   steerInterruptArmed?: boolean;
+  /**
+   * Local patch (terminal-steer-send-now): the one queued input a "send now"
+   * named. The next drain takes only it and clears this; the boundaries after
+   * it drain everything waiting again.
+   */
+  steerSendNowTarget?: string;
 }
 
 export interface ActiveTurnStartReservation {

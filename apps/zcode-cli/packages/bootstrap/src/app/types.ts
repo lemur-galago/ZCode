@@ -818,8 +818,13 @@ export interface ZCodeApp {
    */
   enqueueDeferredInput?(input: string, options?: SteerTurnOptions): Promise<TurnSteerResult>;
   steerTurn(input: string, options?: SteerTurnOptions): Promise<TurnSteerResult>;
-  /** Local patch (terminal-steer-send-now): cut the step in flight short, so that a waiting input is delivered now; the turn goes on. */
-  interruptActiveStepForSteer?(): Promise<TurnStepInterruptResult>;
+  /**
+   * Local patch (terminal-steer-send-now): cut the step in flight short, so that
+   * the queued input the row named is delivered now; the turn goes on.
+   */
+  interruptActiveStepForSteer?(options: {
+    pendingInputId: string;
+  }): Promise<TurnStepInterruptResult>;
   /** v4 queue 单项删除：按 pendingInputId 移除一条排队输入。返回是否命中。 */
   removeQueueItem(
     pendingInputId: string,

@@ -155,7 +155,7 @@ Drain 只允许发生在 tool calling loop 的安全边界：
 1. 初始 user input 已经进入 history 后，不能在第一次 model request 之前 drain pending input。
 2. 每次模型返回 tool calls 后，必须先把 assistant tool calls 加进 history。
 3. 必须执行并注入所有对应 tool results。
-4. 在下一次 model request 构造 messages 前 drain pending input。同一边界按 admission FIFO 一次取出全部已等待的 guide（遇到 send-now 已预留的 guide 停下）。每条 guide 的 user message 与 session input promote 提交后，立即写入它自己的 `turn_steer_drained`：记录、移出队列与显示都按条完成，组装请求时才合并。提交成功后 guide 才进入本轮历史。中途某条提交失败时，本轮以错误结束；前面已提交的 guide 已完整显示，失败的与之后的 guide 仍留在队列里，也不进入之后的请求。下一次请求归因到最后一条的 query；最后一条带意图的 guide 决定模型选择、权限模式与 Plan 意图（工具结果追加的 guide 没有意图，不参与）；工具隐藏列表取并集。取出开始后不再中途检查停止：停止在逐条提交期间到达时，本批其余 guide 仍按条提交，显示在本轮，不退回队列；停止在本批提交完之后生效，本轮不再请求模型，以停止结束并留中断标记。下一轮请求照常：工具结果之后依次是这些 guide、中断标记与新输入，没有悬空的 tool call。
+4. 在下一次 model request 构造 messages 前 drain pending input。同一边界按 admission FIFO 一次取出全部已等待的 guide（遇到 send-now 已预留的 guide 停下）。终端按行「Send now」点名一条时，截断后的那次 drain 只取被点名的一条（见下文「终端队列按行立即送达」）。每条 guide 的 user message 与 session input promote 提交后，立即写入它自己的 `turn_steer_drained`：记录、移出队列与显示都按条完成，组装请求时才合并。提交成功后 guide 才进入本轮历史。中途某条提交失败时，本轮以错误结束；前面已提交的 guide 已完整显示，失败的与之后的 guide 仍留在队列里，也不进入之后的请求。下一次请求归因到最后一条的 query；最后一条带意图的 guide 决定模型选择、权限模式与 Plan 意图（工具结果追加的 guide 没有意图，不参与）；工具隐藏列表取并集。取出开始后不再中途检查停止：停止在逐条提交期间到达时，本批其余 guide 仍按条提交，显示在本轮，不退回队列；停止在本批提交完之后生效，本轮不再请求模型，以停止结束并留中断标记。下一轮请求照常：工具结果之后依次是这些 guide、中断标记与新输入，没有悬空的 tool call。
 5. 如果模型已经给出 no-tool final response，但 pending input 已存在，则本 turn 不结束，先记录 assistant response，再 drain pending input，继续下一次 model request。
 
 这个顺序保证 provider 永远不会看到 dangling tool call，也不会看到 user message 插入 assistant tool call 与 tool result 之间。
@@ -303,6 +303,30 @@ sendText(startNow) / sendQueuedNow
 - PostToolUse hook 不改：用 turn 传入的 signal，立即发送后它已中止，hook 不执行、记为取消（HookRunFailed，outcome cancelled），拿不到 Agent 的结果，工具结果不变。这样立即发送不用等 hook 跑完；hook 可能要跑好几秒，会超过 Bootstrap 等旧轮结束的 5 秒（`IDLE_POLL_TIMEOUT_MS`）。
 - 等待审批的子代理同样转后台：审批请求属于 child 的工具调用，不随父轮结束关闭；V4 投影里这条审批在旧轮和新轮结束后都仍待处理，用户批准或拒绝后子代理继续。
 - 已存历史不变；只影响之后的抢占。
+
+#### 终端队列按行立即送达（2026-12-01）
+
+终端（TUI）队列面板的每一行排队输入自带 `[ Send now ]`。点某一行的按钮，只把**这一条**输入立即送进当前 turn；其余排队输入（包括排在它前面的）留在队列原位，照旧等下一个合法边界按 FIFO 取出。它与上面的「运行中立即发送」是两种语义：这里不停止 turn、不开新 turn、不写中断标记，被截断的 step 已到达的文字保留为完成的 step。
+
+```text
+点击第 k 行 [ Send now ]
+  -> interruptActiveStepForSteer({ pendingInputId })        目标记在 active turn 上（一次性）
+       -> 有在途 step：截断它（model request 或 tool batch）
+       -> 没有在途 step：只武装，下一次请求前取出
+  -> 截断后的 drain 只取目标这一条 -> turn_steer_drained(pendingInputIds: [目标])
+  -> 同一 turn 的下一次请求带上它；队列里其余输入不动
+  -> 之后的边界 drain 恢复为一次取出全部已等待的 guide
+```
+
+- 目标必须是当前 turn 的 inline guide，且此刻可以取出（未被 `sendQueuedNow` 预留、不是 goal / compact）；否则拒绝 `no_pending_input`，队列和在途 step 都不变。turn 不存在或不可 steer 的拒绝同前。
+- 目标是一次性的：被取出或已不存在即清除，不会让之后的边界 drain 也只取一条。
+- 顺序因此可以不是 FIFO：被点名的输入先于更早排队的输入进入历史；剩下的输入之间保持原顺序。
+- 事件与日志：`turn.steer.send_now`（info）带 `pendingInputId` 与 `target`（`active_step` / `next_request`）；`turn_steer_drained` 仍一次一条，`pendingInputIds` 只有目标。
+- 面板只给它画出的那几行排队输入画按钮，行里放不下时不画；Enter 照旧排队。
+
+验收：排队 A、B 后点名 B——截断后的请求只带 B；下一次请求带 A；`turn_steer_drained` 依次为 `[B]`、`[A]`；全程一个 `turn_started`、一个 `turn_complete(success)`，没有中断标记。
+
+原因（2026-12-01）：首版按钮整个面板只有一个，`interruptActiveStepForSteer()` 不带 id，截断后的 drain 把全部已等待的 guide 一并取出；用户点名第二条时第一条也跟着送达。修复：id 从面板的行经 `sendQueuedNow(pendingInputId)` 贯穿到 runtime，`drainPendingInput` 增加 `onlyPendingInputId`，只有截断后的那次 drain 带它。
 
 ### 文案合同
 

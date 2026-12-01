@@ -516,20 +516,34 @@ function withQueryId(traceContext: TraceContext, queryId: QueryId | undefined): 
   return queryId ? { ...traceContext, queryId } : traceContext;
 }
 
+/**
+ * Local patch (terminal-steer-send-now): can the active turn take this one guide
+ * out of its queue right now? Shared by the boundary drain, which looks at the
+ * first guide, and by "send now", which looks at the guide its row named.
+ */
+function canDrainInlineGuide(
+  runtime: AgentRuntimeInternal,
+  activeTurn: ActiveTurnSteeringState,
+  pendingInput: PendingTurnInput | undefined,
+): boolean {
+  return (
+    runtime.activeTurn === activeTurn &&
+    !runtime.permissionFullAccessPending &&
+    !runtime.queueExternalDrainActive &&
+    pendingInput !== undefined &&
+    !runtime.pendingInputReservations.has(pendingInput.id) &&
+    isInlineGuide(pendingInput)
+  );
+}
+
 export function hasInlineGuidePendingInput(
   this: AgentRuntimeInternal,
   activeTurn: ActiveTurnSteeringState,
 ): boolean {
-  const guideIndex = firstInlineGuideIndex(activeTurn);
-  const pendingInput = guideIndex >= 0 ? activeTurn.pendingInputs[guideIndex] : undefined;
-  return (
-    this.activeTurn === activeTurn &&
-    !this.permissionFullAccessPending &&
-    !this.queueExternalDrainActive &&
-    !this.pendingInputReservations.has(pendingInput?.id ?? "") &&
-    pendingInput?.commandKind !== "sendGoalCommand" &&
-    pendingInput?.commandKind !== "compact" &&
-    pendingInputDelivery(pendingInput) === "guide"
+  return canDrainInlineGuide(
+    this,
+    activeTurn,
+    activeTurn.pendingInputs[firstInlineGuideIndex(activeTurn)],
   );
 }
 
@@ -1381,6 +1395,8 @@ export async function drainPendingInput(
     activeTurn: ActiveTurnSteeringState;
     events: SessionEvent[];
     traceContext: TraceContext;
+    /** Local patch (terminal-steer-send-now): "send now" names one input; only it leaves the queue. */
+    onlyPendingInputId?: string;
   },
 ): Promise<DrainedPendingInputDiagnostics | undefined> {
   if (this.permissionFullAccessPending || this.activeTurn !== options.activeTurn) return undefined;
@@ -1404,10 +1420,24 @@ async function drainPendingInputUnlocked(
   // sendQueuedNow 已 reserve 的 guide 只能由 reservation owner 提升；取到它为止，避免
   // stop barrier 期间同一输入又被当前 turn 消费一次，后面的 guide 也不越过它。
   const pendingInputs: PendingTurnInput[] = [];
-  for (const pendingInput of options.activeTurn.pendingInputs) {
-    if (!isInlineGuide(pendingInput)) continue;
-    if (this.pendingInputReservations.has(pendingInput.id)) break;
-    pendingInputs.push(pendingInput);
+  if (options.onlyPendingInputId !== undefined) {
+    // Local patch (terminal-steer-send-now): the drain after a cut used to run
+    // the FIFO below and take every waiting guide, so naming the second input
+    // delivered the first one as well. A named input is taken alone and the
+    // others keep their places; one that is gone or cannot be drained takes
+    // nothing.
+    const pendingInput = options.activeTurn.pendingInputs.find(
+      (item) => item.id === options.onlyPendingInputId,
+    );
+    if (pendingInput && canDrainInlineGuide(this, options.activeTurn, pendingInput)) {
+      pendingInputs.push(pendingInput);
+    }
+  } else {
+    for (const pendingInput of options.activeTurn.pendingInputs) {
+      if (!isInlineGuide(pendingInput)) continue;
+      if (this.pendingInputReservations.has(pendingInput.id)) break;
+      pendingInputs.push(pendingInput);
+    }
   }
   if (pendingInputs.length === 0) return undefined;
   for (const pendingInput of pendingInputs) {
@@ -1670,22 +1700,31 @@ export async function discardPersistedPendingSteerInputs(
 }
 
 /**
- * Local patch (terminal-steer-send-now): deliver a waiting input now. The step
- * in flight (the model request or the tool batch) is cut short through the
- * scope the loop armed for it; the loop then drains the waiting input and goes
- * on with the same turn. With no step in flight the request is armed and the
- * loop delivers the input before the next request. A turn that cannot take an
- * input, or nothing waiting, is rejected and nothing changes.
+ * Local patch (terminal-steer-send-now): deliver one waiting input now, the one
+ * the button of its row named. The step in flight (the model request or the
+ * tool batch) is cut short through the scope the loop armed for it; the loop
+ * then drains THAT input and goes on with the same turn, the other queued
+ * inputs keep their places. With no step in flight the request is armed and
+ * the loop delivers the input before the next request. A turn that cannot
+ * take the input, or an input that is not waiting in its queue, is rejected
+ * and nothing changes.
  */
 export function interruptActiveStepForSteer(
   this: AgentRuntimeInternal,
+  options: { pendingInputId: string },
 ): TurnStepInterruptResult {
   const activeTurn = this.activeTurn;
   if (!activeTurn) return { kind: "rejected", reason: "no_active_turn" };
   if (!activeTurn.steerable) return { kind: "rejected", reason: "turn_not_steerable" };
-  if (!this.hasInlineGuidePendingInput(activeTurn)) {
+  const pendingInput = activeTurn.pendingInputs.find((item) => item.id === options.pendingInputId);
+  // Local patch (terminal-steer-send-now): before the id was known any waiting
+  // input cut the step and the drain took the whole queue. The named input is
+  // now kept on the turn and the drain after the cut takes only it; an id that
+  // is not waiting is refused and the step in flight is left alone.
+  if (!pendingInput || !canDrainInlineGuide(this, activeTurn, pendingInput)) {
     return { kind: "rejected", reason: "no_pending_input" };
   }
+  activeTurn.steerSendNowTarget = pendingInput.id;
   const stepInterrupt = activeTurn.stepInterrupt;
   const armed = stepInterrupt !== undefined && !stepInterrupt.signal.aborted;
   if (armed) stepInterrupt.abort(STEP_INTERRUPT_REASON);
@@ -1695,6 +1734,7 @@ export function interruptActiveStepForSteer(
     activeTurnKind: activeTurn.kind,
     event: "turn.steer.send_now",
     module: "core.runtime",
+    pendingInputId: pendingInput.id,
     status: "waiting",
     target: armed ? "active_step" : "next_request",
   });

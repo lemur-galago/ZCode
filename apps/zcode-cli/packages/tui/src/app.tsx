@@ -487,14 +487,14 @@ export function TuiApp({
     void submitValue("/compact");
   }, [approvalQueue.length, submitValue, subagents.selected]);
 
-  // Local patch (terminal-steer-send-now): the button of the queue panel. The
-  // runtime cuts the step in flight short and delivers the waiting input into
-  // the same turn; a refusal is only reported, nothing else changes. Enter
-  // keeps queueing as before.
-  const sendQueuedNow = useCallback(async () => {
+  // Local patch (terminal-steer-send-now): the button of a row of the queue
+  // panel. The runtime cuts the step in flight short and delivers the queued
+  // input of that row into the same turn; a refusal is only reported, nothing
+  // else changes. Enter keeps queueing as before.
+  const sendQueuedNow = useCallback(async (pendingInputId: string) => {
     if (subagents.selected || approvalQueue[0] || !options.sendQueuedNow) return;
     setStatus("Sending the queued input now...");
-    const result = await options.sendQueuedNow().catch((error: unknown) => {
+    const result = await options.sendQueuedNow(pendingInputId).catch((error: unknown) => {
       setStatus(`Input not sent now: ${error instanceof Error ? error.message : String(error)}.`);
       return undefined;
     });

@@ -715,8 +715,8 @@ export interface AgentRuntime {
   releaseForegroundPromotionLease(leaseId: string): boolean;
   enqueueDeferredInput(input: string | TurnSteerInput): Promise<TurnSteerResult>;
   steerTurn(input: string | TurnSteerInput): Promise<TurnSteerResult>;
-  /** Local patch (terminal-steer-send-now): cut the step in flight short, so that a waiting input is delivered now; the turn goes on. */
-  interruptActiveStepForSteer(): TurnStepInterruptResult;
+  /** Local patch (terminal-steer-send-now): cut the step in flight short, so that the queued input the row named is delivered now; the turn goes on. */
+  interruptActiveStepForSteer(options: { pendingInputId: string }): TurnStepInterruptResult;
   /** v4 queue 单项删除：按 pendingInputId 移除当前 active turn 的一条排队输入。 */
   removePendingInputById(options: {
     pendingInputId: string;
