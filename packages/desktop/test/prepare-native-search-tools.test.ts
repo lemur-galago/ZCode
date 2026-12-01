@@ -289,9 +289,11 @@ describe("prepareNativeSearchTools", () => {
   });
 });
 
-// GitHub Actions 的 windows runner 用 pwsh（PowerShell 7）执行 step，Node 因此继承以 PowerShell 7 模块目录
-// 开头的 PSModulePath；Windows PowerShell 5.1 按这个顺序解析 Expand-Archive，会加载只兼容 PowerShell 7 的
-// Microsoft.PowerShell.Archive。下面用同构的替身模块占住同一个解析位置，约束 zip 解包不依赖它。
+// A GitHub Actions windows runner runs its steps with pwsh (PowerShell 7), so Node inherits a
+// PSModulePath that starts with the module directory of PowerShell 7; Windows PowerShell 5.1
+// resolves Expand-Archive in that order and loads Microsoft.PowerShell.Archive, which only
+// PowerShell 7 supports. A stand-in module of the same shape takes that resolution slot below,
+// which keeps the zip extraction from depending on it.
 const incompatibleArchiveModuleManifest = `@{
   RootModule = 'Microsoft.PowerShell.Archive.psm1'
   ModuleVersion = '99.0.0'
@@ -337,7 +339,8 @@ describe.skipIf(process.platform !== "win32")("Windows 宿主机解包 zip 归�
   });
 
   it("归档路径与临时目录含系统 ANSI 代码页之外的字符时仍能解包", async () => {
-    // 中文与亚美尼亚文无法同时落进任何系统 ANSI 代码页，经 argv 传给原生程序的路径必然失真。
+    // Chinese and Armenian never fit into one system ANSI code page, so a path handed to a
+    // native program through argv is bound to get corrupted.
     const root = await createTemporaryDirectory();
     const nonAnsiDirectory = join(root, "归档 Հայերեն");
     mkdirSync(nonAnsiDirectory, { recursive: true });

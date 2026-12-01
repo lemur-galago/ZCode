@@ -37,7 +37,7 @@ function resolveTarArchiveArg(archivePath, cwd) {
   return toTarPosixPath(archivePath);
 }
 
-// Windows 10 1803+ / Server 2019+ 自带 libarchive 版 tar.exe（bsdtar），可以直接读 zip。
+// Windows 10 1803+ / Server 2019+ ships tar.exe (bsdtar) from libarchive, which reads zip as it is.
 const resolveWindowsSystemTar = () => {
   const systemRoot = process.env.SystemRoot ?? process.env.windir;
   if (!systemRoot) {
@@ -46,8 +46,10 @@ const resolveWindowsSystemTar = () => {
   return join(systemRoot, "System32", "tar.exe");
 };
 
-// bsdtar 按系统 ANSI 代码页解析 argv，代码页之外的字符会变成 "?"（例如非中文系统上的中文用户目录）。
-// 归档经继承的文件描述符走 stdin，解包目录经 cwd（Node 用宽字符 API 传递），argv 里不出现任何路径。
+// bsdtar parses argv in the system ANSI code page, and a character outside of it turns into
+// "?" (a Chinese user directory on a system with a non-Chinese code page, for example). The
+// archive goes in through stdin on an inherited file descriptor and the extraction directory
+// is passed as cwd (Node hands it over with the wide-character API): no path appears in argv.
 function extractZipWithWindowsSystemTar(archivePath, extractDir) {
   const archiveFd = openSync(archivePath, "r");
   try {
@@ -64,11 +66,13 @@ export function extractPrebuiltArchive({ archivePath, archiveExt, extractDir, cw
   mkdirSync(extractDir, { recursive: true });
   if (archiveExt === "zip") {
     if (process.platform === "win32") {
-      // Bugfix: 不能用 powershell.exe 的 Expand-Archive。GitHub Actions 的 windows runner 以 pwsh 执行 step，
-      // Node 继承的 PSModulePath 以 PowerShell 7 的模块目录开头，而 Windows PowerShell 5.1 按该顺序解析
-      // cmdlet，会加载只兼容 PowerShell 7 的 Microsoft.PowerShell.Archive，解包时报
-      // "Cannot find an overload for ExtractToDirectory and the argument count: 3"。
-      // 必须按绝对路径调用系统 tar.exe：不经过模块解析，也不会被 PATH 里的 GNU tar（Git Bash，不认 zip）截获。
+      // Bugfix: powershell.exe with Expand-Archive cannot be used. A GitHub Actions windows
+      // runner runs its steps with pwsh, so the PSModulePath that Node inherits starts with the
+      // module directory of PowerShell 7; Windows PowerShell 5.1 resolves the cmdlet in that
+      // order and loads Microsoft.PowerShell.Archive, which only PowerShell 7 supports, and the
+      // extraction fails with "Cannot find an overload for ExtractToDirectory and the argument
+      // count: 3". The system tar.exe has to be called by its absolute path: that skips module
+      // resolution, and the GNU tar on PATH (Git Bash, which does not read zip) cannot intercept it.
       extractZipWithWindowsSystemTar(archivePath, extractDir);
       return;
     }
