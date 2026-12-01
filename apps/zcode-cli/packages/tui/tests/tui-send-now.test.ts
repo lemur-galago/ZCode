@@ -5,14 +5,20 @@ import { testRender } from "@mbears/opentui-react/test-utils";
 import { getZCodeCopy } from "@zcode/i18n";
 import type { UiThemeMode } from "@zcode/contracts";
 import React, { act } from "react";
-import { QUEUED_SEND_NOW_LABEL, QueuedInputPanel } from "../src/app-queued-inputs.js";
+import {
+  QUEUED_INPUT_SEPARATOR,
+  QUEUED_SEND_NOW_LABEL,
+  QueuedInputPanel,
+} from "../src/app-queued-inputs.js";
 import { runTuiWithRenderer } from "../src/tui.js";
 import type { TuiOptions } from "../src/types.js";
 
-// Local patch (terminal-steer-send-now): every row of the queue panel carries
+// Local patch (terminal-steer-send-now): every input of the queue panel carries
 // its own button that asks the runtime to deliver THAT queued input now. The
 // buttons are drawn only when the host wires the operation, only the label of
-// a row takes the click, and Enter keeps queueing as before.
+// a row takes the click, and Enter keeps queueing as before. The button of an
+// input sits on the row under its text, where the text starts, and a line
+// separates one input from the next.
 
 const COPY = getZCodeCopy("en-US").tui;
 const QUEUED_INPUTS = [
@@ -74,6 +80,10 @@ async function renderPanel(width: number, onSendQueuedNow?: SendNowHandler) {
 }
 
 const rowsWith = (rows: string[], needle: string) => rows.filter((line) => line.includes(needle));
+// The line between two inputs: a run of its character inside the side borders
+// of the panel.
+const separatorRun = QUEUED_INPUT_SEPARATOR.repeat(10);
+const isSeparatorLine = (line: string | undefined) => (line ?? "").includes(separatorRun);
 
 test("without the operation the panel is the one it always was", async () => {
   assert.deepEqual(panelTexts().map((node) => node.text), [COPY.input.queuedSubmitHint]);
@@ -89,7 +99,7 @@ test("without the operation the panel is the one it always was", async () => {
   }
 });
 
-test("every row carries its own button at its right edge and only the label is a target", async () => {
+test("every input carries its own button under its text, a line between inputs, and only the label is a target", async () => {
   const width = 60;
   const sentNow: string[] = [];
   const view = await renderPanel(width, (pendingInputId) => {
@@ -97,18 +107,35 @@ test("every row carries its own button at its right edge and only the label is a
   });
   try {
     const rows = view.captureCharFrame().split("\n");
-    const firstRow = rows.findIndex((line) => line.includes("first queued input"));
-    const secondRow = rows.findIndex((line) => line.includes("second queued input"));
-    assert.ok(firstRow > 0 && secondRow > firstRow, JSON.stringify(rows));
-    // One button per row, on the row of its own input; the panel no longer has
-    // a button of its own at the bottom.
+    const firstText = rows.findIndex((line) => line.includes("first queued input"));
+    const secondText = rows.findIndex((line) => line.includes("second queued input"));
+    assert.ok(firstText > 0 && secondText > firstText, JSON.stringify(rows));
+    // One button per input, on the row right under its text and where the text
+    // starts; the line comes next, so the second text follows it; the panel no
+    // longer has a button of its own at the bottom, and no line under the last.
+    const firstRow = firstText + 1;
+    const secondRow = secondText + 1;
     assert.ok(rows[firstRow]!.includes(QUEUED_SEND_NOW_LABEL), JSON.stringify(rows[firstRow]));
     assert.ok(rows[secondRow]!.includes(QUEUED_SEND_NOW_LABEL), JSON.stringify(rows[secondRow]));
     assert.equal(rowsWith(rows, QUEUED_SEND_NOW_LABEL).length, 2, JSON.stringify(rows));
-    // The button ends right before the padding and the border of the panel.
-    const column = rows[secondRow]!.indexOf(QUEUED_SEND_NOW_LABEL);
-    assert.equal(column + QUEUED_SEND_NOW_LABEL.length, width - 2, JSON.stringify(rows[secondRow]));
-    assert.equal(rows[firstRow]!.indexOf(QUEUED_SEND_NOW_LABEL), column);
+    assert.equal(secondText, firstRow + 2, JSON.stringify(rows));
+    assert.ok(isSeparatorLine(rows[firstRow + 1]), JSON.stringify(rows[firstRow + 1]));
+    // The bottom border of the panel follows the button of the last input.
+    assert.ok(
+      rows.slice(secondRow + 2).every((line) => line.trim().length === 0),
+      JSON.stringify(rows),
+    );
+    const column = rows[firstText]!.indexOf("first queued input");
+    assert.equal(
+      rows[firstRow]!.indexOf(QUEUED_SEND_NOW_LABEL),
+      column,
+      JSON.stringify(rows[firstRow]),
+    );
+    assert.equal(
+      rows[secondRow]!.indexOf(QUEUED_SEND_NOW_LABEL),
+      column,
+      JSON.stringify(rows[secondRow]),
+    );
 
     const click = async (target: number, row: number) => {
       await act(async () => {
@@ -118,9 +145,10 @@ test("every row carries its own button at its right edge and only the label is a
     await click(column, firstRow);
     await click(column + QUEUED_SEND_NOW_LABEL.length - 1, secondRow);
     assert.deepEqual(sentNow, ["pending-1", "pending-2"]);
-    // The text of a row and the cell before its button take no click.
-    await click(rows[firstRow]!.indexOf("first queued"), firstRow);
-    await click(column - 1, secondRow);
+    // The text of an input, the cell before its button and the line take no click.
+    await click(rows[firstText]!.indexOf("first queued"), firstText);
+    await click(column - 1, firstRow);
+    await click(column, firstRow + 1);
     assert.deepEqual(sentNow, ["pending-1", "pending-2"]);
   } finally {
     await act(async () => {
@@ -129,29 +157,48 @@ test("every row carries its own button at its right edge and only the label is a
   }
 });
 
-test("a row that cannot hold the button next to its text draws none", async () => {
-  // The index, the shortest text, the gap and the label need 29 cells.
-  const narrow = await renderPanel(30, () => {
+test("a panel too narrow for the button under its text draws none; a wider one keeps the text whole", async () => {
+  // The index and the label need 16 cells of the row.
+  const narrow = await renderPanel(21, () => {
     assert.fail("no button, no click");
   });
   try {
     const rows = narrow.captureCharFrame().split("\n");
-    assert.ok(rows.some((line) => line.includes("queued input")), JSON.stringify(rows));
+    assert.ok(
+      rows.some((line) => line.includes("first")),
+      JSON.stringify(rows),
+    );
     assert.equal(rowsWith(rows, QUEUED_SEND_NOW_LABEL).length, 0, JSON.stringify(rows));
   } finally {
     await act(async () => {
       narrow.renderer.destroy();
     });
   }
-  const shortest = await renderPanel(35, () => {});
+  const shortest = await renderPanel(22, () => {});
   try {
     const rows = shortest.captureCharFrame().split("\n");
     assert.equal(rowsWith(rows, QUEUED_SEND_NOW_LABEL).length, 2, JSON.stringify(rows));
+    // The border and the padding of the panel, then the index.
     const column = rows.find((line) => line.includes(QUEUED_SEND_NOW_LABEL))!.indexOf(QUEUED_SEND_NOW_LABEL);
-    assert.equal(column + QUEUED_SEND_NOW_LABEL.length, 33, JSON.stringify(rows));
+    assert.equal(column, 6, JSON.stringify(rows));
   } finally {
     await act(async () => {
       shortest.renderer.destroy();
+    });
+  }
+  // The button takes no cells of the text row any more: at this width the text
+  // used to be cut to twelve cells.
+  const wider = await renderPanel(35, () => {});
+  try {
+    const rows = wider.captureCharFrame().split("\n");
+    assert.ok(
+      rows.some((line) => line.includes("first queued input")),
+      JSON.stringify(rows),
+    );
+    assert.equal(rowsWith(rows, QUEUED_SEND_NOW_LABEL).length, 2, JSON.stringify(rows));
+  } finally {
+    await act(async () => {
+      wider.renderer.destroy();
     });
   }
 });
@@ -208,12 +255,16 @@ async function startBusyTui(options: Pick<TuiOptions, "sendQueuedNow">) {
     return terminal.captureCharFrame().split("\n");
   };
   // The column and the row of a label, looked for on the row that carries the
-  // given text.
+  // given text or on the row under it: the button of an input sits under its text.
   const find = async (needle: string, rowText: string = needle) => {
     let found: { column: number; row: number } | undefined;
     for (let attempt = 0; attempt < 40 && !found; attempt += 1) {
       const rows = await frameRows();
-      const row = rows.findIndex((line) => line.includes(rowText));
+      const textRow = rows.findIndex((line) => line.includes(rowText));
+      const row =
+        textRow >= 0
+          ? ([textRow, textRow + 1].find((candidate) => rows[candidate]?.includes(needle)) ?? -1)
+          : -1;
       const column = rows[row]?.indexOf(needle) ?? -1;
       if (row >= 0 && column >= 0) found = { column, row };
       else {
@@ -289,18 +340,24 @@ test("in the whole TUI a click on the button of a row asks for that queued input
     await tui.type("another follow-up");
     assert.deepEqual(tui.queued, ["follow-up", "another follow-up"]);
 
-    // Regression (2026-12-01): every row has a button of its own; a click on the
-    // second row names the second input only.
+    // Regression (2026-12-01): every input has a button of its own; a click on
+    // the second one names the second input only.
     const second = await tui.find(QUEUED_SEND_NOW_LABEL, "another follow-up");
-    assert.ok(second, "the second queued input has a button on its own row");
+    assert.ok(second, "the second queued input has a button under its own row");
     // The panel grows upwards, so the rows are compared in one frame: each of
-    // the two queued inputs has a button on its own row.
+    // the two queued inputs has a button on the row under its text, and a line
+    // separates the two.
     const rowsAfter = await tui.frameRows();
-    const withButton = rowsWith(rowsAfter, QUEUED_SEND_NOW_LABEL);
-    assert.equal(withButton.length, 2, JSON.stringify(rowsAfter));
+    const underTheirText = rowsAfter.filter(
+      (line, index) =>
+        line.includes(QUEUED_SEND_NOW_LABEL) &&
+        (rowsAfter[index - 1]?.includes("follow-up") ?? false),
+    );
+    assert.equal(underTheirText.length, 2, JSON.stringify(rowsAfter));
+    const firstTextRow = rowsAfter.findIndex((line) => line.includes("follow-up"));
     assert.ok(
-      withButton.some((line) => !line.includes("another") && line.includes("follow-up")),
-      JSON.stringify(withButton),
+      isSeparatorLine(rowsAfter[firstTextRow + 2]),
+      JSON.stringify(rowsAfter[firstTextRow + 2]),
     );
     await tui.click(second);
     assert.deepEqual(sentNow, ["pending-1", "pending-2"]);
