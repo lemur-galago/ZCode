@@ -94,8 +94,8 @@ export function AppView(props: {
   onStatusEffortClick?: () => void;
   // Local patch (status-compact-button): click handler for the compact glyph.
   onStatusCompactClick?: () => void;
-  // Local patch (terminal-steer-send-now): the "send now" button of the queue panel.
-  onSendQueuedNow?: () => void;
+  // Local patch (terminal-steer-send-now): the "send now" button of a row of the queue panel.
+  onSendQueuedNow?: (pendingInputId: string) => void;
   // Local patch (process-memory-indicator): the session's memory usage, the
   // notice a click on it shows, and that click handler.
   processMemory?: ProcessMemoryUsage;
@@ -356,8 +356,8 @@ export function ComposerInputArea(props: {
   // Local patch (status-compact-button): click handler for the compact glyph
   // rendered after the context badge, the last segment of the status row.
   onStatusCompactClick?: () => void;
-  // Local patch (terminal-steer-send-now): the "send now" button of the queue panel.
-  onSendQueuedNow?: () => void;
+  // Local patch (terminal-steer-send-now): the "send now" button of a row of the queue panel.
+  onSendQueuedNow?: (pendingInputId: string) => void;
   // Local patch (process-memory-indicator).
   processMemory?: ProcessMemoryUsage;
   statusNotice?: StatusNotice;

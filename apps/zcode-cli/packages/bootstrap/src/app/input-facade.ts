@@ -312,8 +312,9 @@ export function createInputFacade(deps: CreateInputFacadeDeps): InputFacade {
       }
     },
     // Local patch (terminal-steer-send-now): the step in flight is cut short,
-    // the waiting input is delivered into the same turn.
-    interruptActiveStepForSteer: async () => deps.runtime.interruptActiveStepForSteer(),
+    // the queued input the row named is delivered into the same turn.
+    interruptActiveStepForSteer: async (options) =>
+      deps.runtime.interruptActiveStepForSteer(options),
     removeQueueItem: async (pendingInputId, options) => {
       // v4 queue 单项删除：把 v4 命令桥到 runtime 单项 pending-input 移除。
       return deps.runtime.removePendingInputById({

@@ -283,9 +283,12 @@ export type CommandCenterApp = {
     },
   ): Promise<CommandCenterExpertWorkflowResult>;
   sendInput?(input: TuiPromptInput, options?: TuiSendInputOptions): Promise<TuiSendInputResult>;
-  // Local patch (terminal-steer-send-now): the button of the queue panel; the
-  // runtime cuts the step in flight short and delivers the waiting input.
-  interruptActiveStepForSteer?(): Promise<TuiSendQueuedNowResult>;
+  // Local patch (terminal-steer-send-now): the button of a row of the queue
+  // panel; the runtime cuts the step in flight short and delivers that input.
+  // The app is cast to this type, so the shape is the one of ZCodeApp.
+  interruptActiveStepForSteer?(options: {
+    pendingInputId: string;
+  }): Promise<TuiSendQueuedNowResult>;
   setModel?(
     modelId: string | ModelSelection,
   ):

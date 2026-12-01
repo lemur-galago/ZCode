@@ -8,6 +8,8 @@ import { throwIfTurnAborted } from "../helpers/turn-errors.js";
 
 /**
  * 在合法的 model-step 边界按 FIFO 一次消费全部已等待的 guide，并准备下一次 provider request。
+ * Local patch (terminal-steer-send-now): the input a "send now" named is taken
+ * by the drain after the cut alone; the other waiting ones stay in place.
  * SendMessage 可能在 child 的 model request 进行中到达；若该 step 正常
  * text-only 收口，等待未来 tool batch 会把 coordinator input 永久留在无人唤醒的 queue。
  */
@@ -18,14 +20,23 @@ export async function drainInlineGuideForNextRequest(
   // 已停止的轮次不再消费挂起输入，直接结束；guide 由取消路径退回队列。
   throwIfTurnAborted(state.turnAbortSignal);
   const activeTurn = state.activeTurn;
-  if (!activeTurn || !runtime.hasInlineGuidePendingInput(activeTurn)) return false;
+  if (!activeTurn) return false;
+  // Local patch (terminal-steer-send-now): the named input must not take the
+  // other waiting ones along. The target is one-shot: cleared once taken or
+  // gone, so the boundaries after it drain everything waiting again.
+  const sendNowTarget = activeTurn.steerSendNowTarget;
+  if (sendNowTarget === undefined && !runtime.hasInlineGuidePendingInput(activeTurn)) {
+    return false;
+  }
 
   const drained = await runtime.drainPendingInput({
     abortSignal: state.turnAbortSignal,
     activeTurn,
     events: state.events,
     traceContext: state.turnTraceContext,
+    ...(sendNowTarget !== undefined ? { onlyPendingInputId: sendNowTarget } : {}),
   });
+  activeTurn.steerSendNowTarget = undefined;
   if (!drained || drained.pendingInputIds.length === 0) return false;
 
   state.drainedSteerForNextRequest = drained;
