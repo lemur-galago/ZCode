@@ -15,13 +15,16 @@ import { ContentPane } from "./app-transcript-components.js";
 import { FileMentionPanel } from "./app-file-mention-panel.js";
 import type { FileMentionState } from "./app-file-mentions.js";
 import { EffortSuggestionPanel } from "./app-effort-suggestion-panel.js";
-import { InputPane, type PromptInputEditor } from "./app-input-pane.js";
+import { currentEditorRows, InputPane, type PromptInputEditor } from "./app-input-pane.js";
 import { InputActiveStatus, type StatusNotice } from "./app-input-status.js";
 import type { ProcessMemoryUsage } from "./app-process-memory.js";
 import {
   QueuedInputPanel,
+  QUEUED_INPUT_WINDOW_MIN_ROWS,
   queuedInputListMaxRows,
+  queuedInputReservedRows,
   useQueuedInputFold,
+  useQueuedListTrim,
 } from "./app-queued-inputs.js";
 import { ModeSuggestionPanel } from "./app-mode-suggestion-panel.js";
 import { ModelSuggestionPanel } from "./app-model-suggestion-panel.js";
@@ -195,7 +198,26 @@ export function AppView(props: {
   // panel. The window of the revealed list follows the height of the terminal.
   const { height: terminalHeight } = useTerminalDimensions();
   const queuedFold = useQueuedInputFold(queuedInputs.length);
-  const queuedListMaxRows = queuedInputListMaxRows(terminalHeight);
+  // Local patch (terminal-queue-fit): the field of the composer and the panel
+  // leave each other their rows. The panel is sized from the rows the field
+  // has, the same number the field draws; a field dragged tall has a lower
+  // ceiling while a queue is shown, so that the two fit. A panel in addition
+  // to them (a suggestion list, a file mention) is cut from the window.
+  const queuedButtons = !readOnly && props.onSendQueuedNow !== undefined;
+  const queuedReservedRows = queuedInputReservedRows(queuedInputs.length, queuedButtons);
+  const composerRows = currentEditorRows(
+    props.draft,
+    actionPanelContentWidth,
+    props.options.initialComposerRows,
+    terminalHeight,
+    queuedReservedRows,
+  );
+  const queuedListCapRows = queuedInputListMaxRows(terminalHeight, composerRows);
+  const queuedListTrim = useQueuedListTrim(queuedInputs.length > 0);
+  const queuedListMaxRows = Math.max(
+    QUEUED_INPUT_WINDOW_MIN_ROWS,
+    queuedListCapRows - queuedListTrim,
+  );
   const sidebar = props.sidebarLayout.visible
     ? h(MemoizedSidebar, {
         subagents: props.subagents,
@@ -314,6 +336,8 @@ export function AppView(props: {
               queuedListExpanded: queuedFold.expanded,
               queuedListMaxRows,
               onToggleQueuedList: readOnly ? undefined : queuedFold.toggle,
+              // Local patch (terminal-queue-fit): the rows of the panel, for the ceiling of the field.
+              reservedRows: queuedReservedRows,
               // Local patch (process-memory-indicator).
               processMemory: props.processMemory,
               statusNotice: props.statusNotice,
@@ -378,6 +402,9 @@ export function ComposerInputArea(props: {
   onToggleQueuedList?: () => void;
   queuedListExpanded?: boolean;
   queuedListMaxRows?: number;
+  // Local patch (terminal-queue-fit): the rows the queue panel takes while it
+  // is shown; the ceiling of the field leaves them.
+  reservedRows?: number;
   // Local patch (process-memory-indicator).
   processMemory?: ProcessMemoryUsage;
   statusNotice?: StatusNotice;
@@ -484,6 +511,8 @@ export function ComposerInputArea(props: {
         ? () => props.onStatusAddDirClick?.()
         : undefined,
       onStatusDirMouseDown: props.onStatusDirClick ? () => props.onStatusDirClick?.() : undefined,
+      // Local patch (terminal-queue-fit).
+      reservedRows: props.reservedRows,
       resetCursorToEndVersion: props.inputCursorToEndVersion,
       thoughtLevel: props.thoughtLevel,
       value: props.draft,

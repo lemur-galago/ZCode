@@ -21,6 +21,10 @@ const SLASH_COMMAND_SELECTOR_WIDTH = 2;
 const SLASH_COMMAND_SUMMARY_GAP_WIDTH = 2;
 const APP_SHELL_HORIZONTAL_PADDING_COLUMNS = 2;
 const APP_MAIN_MARGIN_RIGHT_COLUMNS = 1;
+// Local patch (terminal-queue-fit): the row over and the row under the main
+// column, which the panels inside it cannot use.
+export const APP_MAIN_PADDING_ROWS = 1;
+export const APP_MAIN_VERTICAL_PADDING_ROWS = 2 * APP_MAIN_PADDING_ROWS;
 const PANEL_HORIZONTAL_CHROME_COLUMNS = 4;
 const APP_MAIN_MIN_WIDTH = 40;
 
@@ -59,7 +63,7 @@ export function AppShell({
           height: "100%",
           marginRight: dockedSidebar ? 1 : 0,
           minWidth: APP_MAIN_MIN_WIDTH,
-          padding: 1,
+          padding: APP_MAIN_PADDING_ROWS,
         },
       },
       children,

@@ -1,9 +1,15 @@
 import type { TuiCopy } from "@zcode/i18n";
-import type { ScrollBoxRenderable } from "@mbears/opentui-core";
+import { CliRenderEvents, type Renderable, type ScrollBoxRenderable } from "@mbears/opentui-core";
+import { useRenderer } from "@mbears/opentui-react";
 import React from "react";
+import { APP_MAIN_VERTICAL_PADDING_ROWS } from "./app-components.js";
 import { DEFAULT_TUI_COPY } from "./app-locale.js";
+import { INPUT_CHROME_ROWS, INPUT_MIN_EDITOR_ROWS } from "./app-input-pane.js";
+import { ACTIVE_STATUS_HEIGHT } from "./app-input-status.js";
 import type { QueuedInput } from "./app-model.js";
 import { palette } from "./app-model.js";
+import { trackScrollThumb } from "./app-transcript-scrollbar.js";
+import { TRANSCRIPT_MARGIN_BOTTOM, TRANSCRIPT_MIN_HEIGHT } from "./app-transcript-components.js";
 import { displayWidth, truncateDisplay } from "./app-terminal-width.js";
 
 const h = React.createElement as (
@@ -23,6 +29,8 @@ const QUEUED_INPUT_SEPARATOR_ROWS = 1;
 // Local patch (terminal-queue-fold): the row under the list that names the
 // inputs behind the fold.
 const QUEUED_INPUT_FOLD_ROW_HEIGHT = 1;
+// Local patch (terminal-queue-fit): the blank row under the panel.
+const QUEUED_INPUT_PANEL_MARGIN_ROWS = 1;
 export const QUEUED_INPUT_SEPARATOR = "─";
 const QUEUED_INPUT_INDEX_WIDTH = 4;
 const QUEUED_INPUT_FALLBACK_CONTENT_WIDTH = 80;
@@ -44,11 +52,14 @@ export const QUEUED_SEND_NOW_LABEL = "[ Send now ]";
 // fold state lives in the view, see useQueuedInputFold.
 export const QUEUED_INPUT_FOLD_ROW_ID = "queued-input-fold";
 export const QUEUED_INPUT_LIST_ID = "queued-input-list";
-// The window of the list leaves these rows to the transcript and the composer,
-// the share the list of the subagents leaves in the sidebar. It is never less
-// than one input with its button and its line.
-const QUEUED_INPUT_WINDOW_RESERVE_ROWS = 22;
-const QUEUED_INPUT_WINDOW_MIN_ROWS = 3;
+export const QUEUED_INPUT_PANEL_ID = "queued-input-panel";
+// The id of the column of the main view, whose children useQueuedListTrim
+// measures.
+export const MAIN_VIEW_ID = "main-conversation-view";
+// Local patch (terminal-queue-fit): the least rows of the revealed list. It is
+// one input with its button and its line; below that the list gives no more,
+// whatever else the column holds.
+export const QUEUED_INPUT_WINDOW_MIN_ROWS = 3;
 
 type QueuedSendNowHandler = (pendingInputId: string) => void;
 
@@ -105,18 +116,15 @@ export function QueuedInputPanel({
   return h(
     "box",
     {
+      id: QUEUED_INPUT_PANEL_ID,
       title: copy.input.queuedTitle(inputs.length),
       style: {
         backgroundColor: palette.panel,
         border: true,
         borderColor: palette.border,
         flexDirection: "column",
-        height:
-          QUEUED_INPUT_PANEL_CHROME_ROWS +
-          QUEUED_INPUT_HINT_ROWS +
-          listRows +
-          (hiddenCount > 0 ? QUEUED_INPUT_FOLD_ROW_HEIGHT : 0),
-        marginBottom: 1,
+        height: queuedInputPanelHeight(inputs.length, expanded, listMaxRows, sendNow),
+        marginBottom: QUEUED_INPUT_PANEL_MARGIN_ROWS,
         paddingLeft: 1,
         paddingRight: 1,
         width: "100%",
@@ -129,7 +137,7 @@ export function QueuedInputPanel({
           {
             id: QUEUED_INPUT_LIST_ID,
             focused: false,
-            ref: hideQueuedListScrollbar,
+            ref: trackQueuedListScroller,
             scrollX: false,
             style: { height: listRows, contentOptions: { flexDirection: "column" } },
           },
@@ -220,27 +228,146 @@ export function queuedInputListRows(
 }
 
 /**
- * Local patch (terminal-queue-fold): the rows the revealed list may take in a
- * terminal of the given height, for the transcript and the composer to keep
- * theirs. The rule is the one of the list of the subagents in the sidebar.
+ * Local patch (terminal-queue-fit): the rows of the panel around its list: the
+ * two borders, the hint, and the fold row while there are inputs behind the
+ * fold. The blank row under the panel is not in them, it is a margin.
  */
-export function queuedInputListMaxRows(terminalHeight: number): number {
-  return Math.max(
-    QUEUED_INPUT_WINDOW_MIN_ROWS,
-    Math.floor(terminalHeight) - QUEUED_INPUT_WINDOW_RESERVE_ROWS,
+export function queuedInputPanelFixedRows(hasFoldRow: boolean): number {
+  return (
+    QUEUED_INPUT_PANEL_CHROME_ROWS +
+    QUEUED_INPUT_HINT_ROWS +
+    (hasFoldRow ? QUEUED_INPUT_FOLD_ROW_HEIGHT : 0)
+  );
+}
+
+/** Local patch (terminal-queue-fit): the height of the panel. */
+export function queuedInputPanelHeight(
+  inputCount: number,
+  expanded: boolean,
+  listMaxRows: number | undefined,
+  sendNow: boolean,
+): number {
+  return (
+    queuedInputPanelFixedRows(inputCount > QUEUED_INPUT_VISIBLE_COUNT) +
+    queuedInputListRows(inputCount, expanded, listMaxRows, sendNow)
   );
 }
 
 /**
- * Local patch (terminal-queue-fold): the ref of the window of the list. The
- * window draws no slider: its thumb would be the stock one, which the font of
- * the user renders as small squares (see the scrollbar of the sidebar). An
- * input cut by the bottom of the window says that there is more below. The
- * visible flag is set through the ref, as the sidebar does, so that the slider
- * does not show itself again once the list grows.
+ * Local patch (terminal-queue-fold, terminal-queue-fit): the rows the revealed
+ * list may take in a terminal of the given height around a composer field of
+ * `composerRows` rows. The window takes every row the column has left once the
+ * panel around it, the frame of the composer, the status row under it and the
+ * transcript at its least have theirs; a field dragged tall leaves the list
+ * less. The first rule here was a fixed reserve of rows, which did not know
+ * the size of the field: with the list at its cap the frame of the composer
+ * and the status row under it were pushed off the screen.
  */
-export function hideQueuedListScrollbar(box: ScrollBoxRenderable | null): void {
-  if (box && !box.isDestroyed) box.verticalScrollBar.visible = false;
+export function queuedInputListMaxRows(
+  terminalHeight: number,
+  composerRows: number = INPUT_MIN_EDITOR_ROWS,
+): number {
+  const columnRows = Math.floor(terminalHeight) - APP_MAIN_VERTICAL_PADDING_ROWS;
+  const others =
+    composerRows +
+    INPUT_CHROME_ROWS +
+    ACTIVE_STATUS_HEIGHT +
+    TRANSCRIPT_MIN_HEIGHT +
+    TRANSCRIPT_MARGIN_BOTTOM +
+    QUEUED_INPUT_PANEL_MARGIN_ROWS;
+  // The cap is for a list long enough to have inputs behind the fold.
+  return Math.max(
+    QUEUED_INPUT_WINDOW_MIN_ROWS,
+    columnRows - others - queuedInputPanelFixedRows(true),
+  );
+}
+
+/**
+ * Local patch (terminal-queue-fit): the rows the panel takes while a queue is
+ * shown, for the ceiling of the field to leave them. It is the panel folded -
+ * the least the user can bring it to with one click - with its margin. The
+ * revealed panel takes what the field leaves (see queuedInputListMaxRows), so
+ * with the field at its ceiling the two fit and the transcript keeps its rows.
+ */
+export function queuedInputReservedRows(inputCount: number, sendNow: boolean): number {
+  if (inputCount <= 0) return 0;
+  return (
+    queuedInputPanelFixedRows(inputCount > QUEUED_INPUT_VISIBLE_COUNT) +
+    QUEUED_INPUT_PANEL_MARGIN_ROWS +
+    queuedInputListRows(inputCount, false, undefined, sendNow)
+  );
+}
+
+/**
+ * Local patch (terminal-queue-fit): the rows cut from the cap of the revealed
+ * list because the column holds a panel the cap knows nothing about - a
+ * suggestion list, a file mention, a selection. The cap is computed from the
+ * transcript, the frame of the composer and the status row; a panel in
+ * addition to them is only known once a frame is laid out. After each frame
+ * this measures the rows such panels take between the transcript and the
+ * queue panel, and the window gives up as many, never below its least. The
+ * list is the one part of the column that can be shorter without losing
+ * anything, the wheel reaches its end. The overflow of the column is no
+ * measure for this: the transcript grows into every row the list gives up.
+ */
+export function useQueuedListTrim(panelShown: boolean): number {
+  const renderer = useRenderer();
+  const [trim, setTrim] = React.useState(0);
+  const latest = React.useRef({ panelShown, trim });
+  React.useLayoutEffect(() => {
+    latest.current = { panelShown, trim };
+  });
+  const columnRef = React.useRef<Renderable | undefined>(undefined);
+
+  React.useEffect(() => {
+    const onFrame = () => {
+      const state = latest.current;
+      if (!state.panelShown) {
+        if (state.trim > 0) setTrim(0);
+        return;
+      }
+      // The column is looked up once: it lives as long as the view.
+      const column =
+        columnRef.current && !columnRef.current.isDestroyed
+          ? columnRef.current
+          : (columnRef.current = renderer.root?.findDescendantById(MAIN_VIEW_ID));
+      if (!column) return;
+      const others = queuedListExtraRows(column);
+      if (others !== state.trim) setTrim(others);
+    };
+    renderer.on(CliRenderEvents.FRAME, onFrame);
+    return () => {
+      renderer.off(CliRenderEvents.FRAME, onFrame);
+    };
+  }, [renderer]);
+
+  return trim;
+}
+
+/**
+ * Local patch (terminal-queue-fit): the rows the children of the main column
+ * take between the transcript and the queue panel. The transcript is the first
+ * child of the column and the queue panel opens the composer area under it;
+ * what lies between is a panel the cap of the list did not count.
+ */
+export function queuedListExtraRows(column: Renderable): number {
+  const children = column.getChildren();
+  const transcript = children[0];
+  const panel = children.find((child) => child.id === QUEUED_INPUT_PANEL_ID);
+  if (!transcript || !panel || transcript.isDestroyed || panel.isDestroyed) return 0;
+  return Math.max(0, panel.y - (transcript.y + transcript.height + TRANSCRIPT_MARGIN_BOTTOM));
+}
+
+/**
+ * Local patch (terminal-queue-fit): the ref of the window of the list. The
+ * stock slider is kept for its column, which shows itself while the list is
+ * longer than the window, but its thumb is drawn like the one of the
+ * transcript: the stock thumb is made of block glyphs, which the font of the
+ * user renders as small squares. Before this the slider was hidden altogether,
+ * and a list longer than its window gave no sign of where its rows were.
+ */
+export function trackQueuedListScroller(box: ScrollBoxRenderable | null): void {
+  trackScrollThumb(box, { background: () => palette.panel, thumb: () => palette.muted });
 }
 
 // Local patch (terminal-steer-send-now): whether a row is wide enough for the

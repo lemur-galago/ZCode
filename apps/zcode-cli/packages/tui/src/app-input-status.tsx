@@ -22,7 +22,9 @@ const h = React.createElement as (
   ...children: React.ReactNode[]
 ) => React.ReactElement;
 
-const ACTIVE_STATUS_HEIGHT = 1;
+// Local patch (terminal-queue-fit): exported for the queue panel, which sizes
+// its window from the rows the rest of the column takes.
+export const ACTIVE_STATUS_HEIGHT = 1;
 const ACTIVE_STATUS_HORIZONTAL_PADDING_WIDTH = 1;
 const ACTIVE_STATUS_CONTEXT_SPACER_WIDTH = 1;
 // Local patch (model-effort-status-switcher): separators inside the status
