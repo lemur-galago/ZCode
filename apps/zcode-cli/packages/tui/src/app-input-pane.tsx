@@ -23,7 +23,9 @@ export const INPUT_MIN_EDITOR_ROWS = INPUT_DEFAULT_EDITOR_ROWS;
 export const INPUT_MAX_EDITOR_ROWS = 6;
 const INPUT_FRAME_CHROME_ROWS = 3;
 export const INPUT_PANE_STATUS_ROWS = 1;
-const INPUT_CHROME_ROWS = INPUT_FRAME_CHROME_ROWS + INPUT_PANE_STATUS_ROWS;
+// Local patch (terminal-queue-fit): exported for the queue panel, which sizes
+// its window from the rows the frame of the composer takes.
+export const INPUT_CHROME_ROWS = INPUT_FRAME_CHROME_ROWS + INPUT_PANE_STATUS_ROWS;
 const INPUT_CONTENT_FALLBACK_WIDTH = 80;
 const INPUT_MIN_CONTENT_WIDTH = 8;
 const INPUT_PANE_HORIZONTAL_CHROME_WIDTH = 4;
@@ -91,6 +93,9 @@ export function InputPane({
   // the composer status row.
   onStatusAddDirMouseDown,
   onStatusDirMouseDown,
+  // Local patch (terminal-queue-fit): the rows the queue panel takes while it
+  // is shown; the ceiling of the field leaves them, so that the two fit.
+  reservedRows,
   resetCursorToEndVersion,
   thoughtLevel,
   value,
@@ -117,6 +122,8 @@ export function InputPane({
     preventDefault: () => void;
     stopPropagation: () => void;
   }) => void;
+  // Local patch (terminal-queue-fit).
+  reservedRows?: number;
   resetCursorToEndVersion: number;
   thoughtLevel: string;
   value: string;
@@ -139,11 +146,20 @@ export function InputPane({
   const { height: terminalHeight } = useTerminalDimensions();
   // The ceiling of a drag does not depend on what the field was sized by.
   const dragLimits = React.useMemo(
-    () => ({ max: inputPaneMaxEditorRows(terminalHeight), min: INPUT_MIN_EDITOR_ROWS }),
-    [terminalHeight],
+    () => ({
+      max: inputPaneMaxEditorRows(terminalHeight, reservedRows),
+      min: INPUT_MIN_EDITOR_ROWS,
+    }),
+    [terminalHeight, reservedRows],
   );
-  const rowLimits = inputPaneDragLimits(minEditorRows, terminalHeight);
-  const editorRows = inputPaneEditorRows(value, contentWidth, minEditorRows, terminalHeight);
+  const rowLimits = inputPaneDragLimits(minEditorRows, terminalHeight, reservedRows);
+  const editorRows = inputPaneEditorRows(
+    value,
+    contentWidth,
+    minEditorRows,
+    terminalHeight,
+    reservedRows,
+  );
   // The handlers are made once and outlive every render of the field, so the
   // drag they hold survives the redraws of its own steps; what a press needs
   // is read at the event, and so is the writer of the host.
@@ -280,12 +296,33 @@ export function inputPaneEditorRows(
   // the height of the terminal that limits it; without them the stock rows.
   minEditorRows?: number,
   terminalHeight?: number,
+  // Local patch (terminal-queue-fit): the rows another panel takes.
+  reservedRows = 0,
 ): number {
   const contentRows = Math.floor(
     wordWrappedLineCount(value, normalizeInputContentWidth(contentWidth)),
   );
-  const limits = inputPaneDragLimits(minEditorRows, terminalHeight);
+  const limits = inputPaneDragLimits(minEditorRows, terminalHeight, reservedRows);
   return Math.min(limits.max, Math.max(limits.min, contentRows));
+}
+
+// Local patch (terminal-queue-fit): the rows the field has for a draft, from
+// the size the host kept. The field draws them, and the view leaves them to
+// the queue panel's window: one function, so the two cannot disagree.
+export function currentEditorRows(
+  value: string,
+  contentWidth: number | undefined,
+  keptRows: number | undefined,
+  terminalHeight: number | undefined,
+  reservedRows: number | undefined,
+): number {
+  return inputPaneEditorRows(
+    value,
+    contentWidth,
+    storedComposerRows(keptRows),
+    terminalHeight,
+    reservedRows,
+  );
 }
 
 // Local patch (composer-mouse-resize): the stock two to six rows of the editor.
@@ -296,11 +333,19 @@ export const INPUT_STOCK_ROW_LIMITS: ComposerRowLimits = {
 
 // Local patch (composer-mouse-resize): the rows a drag may give the editor:
 // the rest of the screen keeps its rows.
-export function inputPaneMaxEditorRows(terminalHeight: number | undefined): number {
+// Local patch (terminal-queue-fit): a panel shown in the column (the queue
+// panel) keeps its rows as well.
+export function inputPaneMaxEditorRows(
+  terminalHeight: number | undefined,
+  reservedRows = 0,
+): number {
   if (terminalHeight === undefined || !Number.isFinite(terminalHeight)) {
     return INPUT_MAX_EDITOR_ROWS;
   }
-  return Math.max(INPUT_MAX_EDITOR_ROWS, Math.floor(terminalHeight) - INPUT_PANE_DRAG_RESERVE_ROWS);
+  return Math.max(
+    INPUT_MAX_EDITOR_ROWS,
+    Math.floor(terminalHeight) - INPUT_PANE_DRAG_RESERVE_ROWS - Math.max(0, reservedRows),
+  );
 }
 
 // Local patch (composer-mouse-resize): the rows the editor of a field may
@@ -311,11 +356,12 @@ export function inputPaneMaxEditorRows(terminalHeight: number | undefined): numb
 export function inputPaneDragLimits(
   minEditorRows: number | undefined,
   terminalHeight: number | undefined,
+  reservedRows = 0,
 ): ComposerRowLimits {
   if (minEditorRows === undefined) return INPUT_STOCK_ROW_LIMITS;
   const min = Math.min(
     Math.max(INPUT_MIN_EDITOR_ROWS, minEditorRows),
-    inputPaneMaxEditorRows(terminalHeight),
+    inputPaneMaxEditorRows(terminalHeight, reservedRows),
   );
   return { max: Math.max(INPUT_MAX_EDITOR_ROWS, min), min };
 }

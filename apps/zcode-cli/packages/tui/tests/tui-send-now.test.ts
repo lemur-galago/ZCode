@@ -390,8 +390,9 @@ test("without the operation the whole TUI has no button to press", async () => {
 
 // Local patch (terminal-queue-fold): the row of the hidden inputs unfolds the
 // list. The terminal here has thirty rows, so the revealed list of five inputs
-// gets a window of eight rows: the wheel over it reaches the inputs beyond the
-// first rows, and the button there sends only its input.
+// gets a window of seven rows (terminal-queue-fit: the rows of the terminal
+// less what the rest of the column takes): the wheel over it reaches the
+// inputs beyond the first rows, and the button there sends only its input.
 test("in the whole TUI the fold row reveals the list, the wheel reaches its end, and the button there sends that input", async () => {
   const sentNow: string[] = [];
   const tui = await startBusyTui({

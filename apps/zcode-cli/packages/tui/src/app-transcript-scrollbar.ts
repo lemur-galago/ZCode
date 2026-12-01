@@ -1,4 +1,4 @@
-import type { ScrollBoxRenderable } from "@mbears/opentui-core";
+import { type ColorInput, type ScrollBoxRenderable } from "@mbears/opentui-core";
 import { palette } from "./app-model.js";
 import {
   createThumbDrag,
@@ -21,11 +21,30 @@ import {
 const ARROW_CHARACTERS = { down: "▼", left: "◀", right: "▶", up: "▲" } as const;
 
 /**
+ * Local patch (terminal-queue-fit): the colors of a thumb drawn by
+ * trackScrollThumb, read at every drawing: the palette follows the theme of
+ * the moment.
+ */
+export type ScrollThumbColors = { background: () => ColorInput; thumb: () => ColorInput };
+
+/**
  * Ref of the scroll box of the transcript. Each part of its scrollbar draws
  * itself once more after its stock drawing of the frame, and the slider takes
  * the drag of the thumb drawn here.
  */
 export function trackTranscriptScroller(box: ScrollBoxRenderable | null): void {
+  trackScrollThumb(box, { background: () => palette.background, thumb: () => palette.muted });
+}
+
+/**
+ * Local patch (terminal-queue-fit): the drawing of the transcript's thumb for
+ * any scroll box, in the colors given: the window of the queue panel has the
+ * ones of its panel. One call per scroll box.
+ */
+export function trackScrollThumb(
+  box: ScrollBoxRenderable | null,
+  colors: ScrollThumbColors,
+): void {
   if (!box || box.isDestroyed) return;
   const { endArrow, slider, startArrow } = box.verticalScrollBar;
   // The track is the slider between the two arrows: where it is on screen and
@@ -46,7 +65,7 @@ export function trackTranscriptScroller(box: ScrollBoxRenderable | null): void {
 
   slider.renderAfter = (buffer) => {
     // The stock track and its glyphs are already there: these rows cover them.
-    const background = scrollbarColor(palette.background);
+    const background = scrollbarColor(colors.background());
     buffer.fillRect(slider.x, slider.y, slider.width, slider.height, background);
     const current = track();
     const thumb = current && sidebarThumbGeometry(current, current.rows);
@@ -56,16 +75,16 @@ export function trackTranscriptScroller(box: ScrollBoxRenderable | null): void {
         current.screenTop + thumb.start,
         slider.width,
         thumb.size,
-        scrollbarColor(palette.muted),
+        scrollbarColor(colors.thumb()),
       );
     }
   };
   for (const arrow of [startArrow, endArrow]) {
     arrow.renderAfter = (buffer) => {
       // The stock arrow is white whatever the theme: it is drawn again.
-      const background = scrollbarColor(palette.background);
+      const background = scrollbarColor(colors.background());
       buffer.fillRect(arrow.x, arrow.y, arrow.width, arrow.height, background);
-      buffer.drawText(ARROW_CHARACTERS[arrow.direction], arrow.x, arrow.y, scrollbarColor(palette.muted), background);
+      buffer.drawText(ARROW_CHARACTERS[arrow.direction], arrow.x, arrow.y, scrollbarColor(colors.thumb()), background);
     };
   }
 

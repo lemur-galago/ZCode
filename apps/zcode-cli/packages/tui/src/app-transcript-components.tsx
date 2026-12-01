@@ -24,6 +24,11 @@ const h = React.createElement as (
 ) => React.ReactElement;
 
 const USER_MESSAGE_VERTICAL_PADDING = 1;
+// Local patch (terminal-queue-fit): the rows the transcript keeps when the
+// column is tight, exported for the queue panel, which sizes its window from
+// the rows the rest of the column leaves.
+export const TRANSCRIPT_MIN_HEIGHT = 8;
+export const TRANSCRIPT_MARGIN_BOTTOM = 1;
 
 // Local patch (transcript-row-memo): one style object per theme. The transcript
 // re-renders whenever the app does, and a fresh object each time made OpenTUI
@@ -37,8 +42,8 @@ function transcriptScrollboxStyle(theme: TuiThemeTokens): Record<string, unknown
       backgroundColor: theme.background,
       border: false,
       flexGrow: 1,
-      marginBottom: 1,
-      minHeight: 8,
+      marginBottom: TRANSCRIPT_MARGIN_BOTTOM,
+      minHeight: TRANSCRIPT_MIN_HEIGHT,
       contentOptions: {
         backgroundColor: theme.background,
         flexDirection: "column",

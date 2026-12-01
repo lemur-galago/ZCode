@@ -101,8 +101,11 @@ const elements = (node: unknown, type: string) =>
 const colorOf = (node: TextNode | undefined) => (node?.style as { fg?: unknown } | undefined)?.fg;
 
 test("the window of the revealed list leaves the transcript and the composer their rows", () => {
-  assert.equal(queuedInputListMaxRows(30), 8);
-  assert.equal(queuedInputListMaxRows(50), 28);
+  // Local patch (terminal-queue-fit): the cap follows the rows the rest of the
+  // column really takes, see tui-queue-fit.test.ts; with the stock field it is
+  // the rows of the terminal less 23.
+  assert.equal(queuedInputListMaxRows(30), 7);
+  assert.equal(queuedInputListMaxRows(50), 27);
   assert.equal(queuedInputListMaxRows(12), 3);
   // Folded: the first three inputs, a button under each, and two lines. Two
   // inputs are two texts, two buttons and one line.
