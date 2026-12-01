@@ -212,10 +212,16 @@ if (-not $SkipBuild) {
     Remove-Item (Join-Path $toolchain "$name.zip") -Force -ErrorAction SilentlyContinue
     $env:PATH = "$useNode;$env:PATH"
     $corepack = Join-Path $useNode "corepack.cmd"
+    # A pnpm shim next to that node. The root scripts call a bare `pnpm` (prepare, build, typecheck),
+    # which does not exist on a machine where pnpm runs through corepack; with $useNode first on the
+    # PATH the shim is that `pnpm`. A system Node may refuse the file for lack of rights: then pnpm
+    # runs as before and those scripts fail as they did.
+    Invoke-External $corepack @("enable", "pnpm", "--install-directory", $useNode)
     Write-Host "   node        : $useNode"
 
     # --- Dependencies. pnpm install may report known-nonfatal failures: ssh2 optional build, and the
-    # root prepare script, which calls a bare `pnpm` that does not exist outside corepack.
+    # root prepare script when no pnpm shim could be written next to a system Node (its `pnpm build:cua`
+    # calls a bare `pnpm`).
     # COREPACK_ENABLE_DOWNLOAD_PROMPT: no question when pnpm itself has to be downloaded.
     $env:COREPACK_ENABLE_DOWNLOAD_PROMPT = "0"
     Push-Location $repo
