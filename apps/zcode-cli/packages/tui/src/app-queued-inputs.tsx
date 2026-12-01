@@ -4,7 +4,7 @@ import { useRenderer } from "@mbears/opentui-react";
 import React from "react";
 import { APP_MAIN_VERTICAL_PADDING_ROWS } from "./app-components.js";
 import { DEFAULT_TUI_COPY } from "./app-locale.js";
-import { INPUT_CHROME_ROWS, INPUT_MIN_EDITOR_ROWS } from "./app-input-pane.js";
+import { INPUT_CHROME_ROWS, INPUT_MIN_EDITOR_ROWS, INPUT_PANE_ID } from "./app-input-pane.js";
 import { ACTIVE_STATUS_HEIGHT } from "./app-input-status.js";
 import type { QueuedInput } from "./app-model.js";
 import { palette } from "./app-model.js";
@@ -304,8 +304,9 @@ export function queuedInputReservedRows(inputCount: number, sendNow: boolean): n
  * suggestion list, a file mention, a selection. The cap is computed from the
  * transcript, the frame of the composer and the status row; a panel in
  * addition to them is only known once a frame is laid out. After each frame
- * this measures the rows such panels take between the transcript and the
- * queue panel, and the window gives up as many, never below its least. The
+ * this measures the rows such panels take between the queue panel and the
+ * frame of the composer, and the window gives up as many, never below its
+ * least. The
  * list is the one part of the column that can be shorter without losing
  * anything, the wheel reaches its end. The overflow of the column is no
  * measure for this: the transcript grows into every row the list gives up.
@@ -345,17 +346,18 @@ export function useQueuedListTrim(panelShown: boolean): number {
 }
 
 /**
- * Local patch (terminal-queue-fit): the rows the children of the main column
- * take between the transcript and the queue panel. The transcript is the first
- * child of the column and the queue panel opens the composer area under it;
- * what lies between is a panel the cap of the list did not count.
+ * Local patch (terminal-queue-fit, terminal-queue-order): the rows the
+ * children of the main column take between the queue panel and the frame of
+ * the composer. The panel comes first in the composer area, right under the
+ * transcript; the lists of suggestions lie between it and the field, and they
+ * are what the cap of the list did not count.
  */
 export function queuedListExtraRows(column: Renderable): number {
   const children = column.getChildren();
-  const transcript = children[0];
   const panel = children.find((child) => child.id === QUEUED_INPUT_PANEL_ID);
-  if (!transcript || !panel || transcript.isDestroyed || panel.isDestroyed) return 0;
-  return Math.max(0, panel.y - (transcript.y + transcript.height + TRANSCRIPT_MARGIN_BOTTOM));
+  const frame = children.find((child) => child.id === INPUT_PANE_ID);
+  if (!panel || !frame || panel.isDestroyed || frame.isDestroyed) return 0;
+  return Math.max(0, frame.y - (panel.y + panel.height + QUEUED_INPUT_PANEL_MARGIN_ROWS));
 }
 
 /**
