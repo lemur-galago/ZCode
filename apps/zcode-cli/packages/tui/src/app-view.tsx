@@ -1,4 +1,5 @@
 import type { ModelUsageSummary, TodoItem, TurnId } from "@zcode/contracts";
+import { useTerminalDimensions } from "@mbears/opentui-react";
 import React from "react";
 import type { AccountQuotaUsage } from "./app-account-quota.js";
 import { ApprovalArea } from "./app-approval-panel.js";
@@ -17,7 +18,11 @@ import { EffortSuggestionPanel } from "./app-effort-suggestion-panel.js";
 import { InputPane, type PromptInputEditor } from "./app-input-pane.js";
 import { InputActiveStatus, type StatusNotice } from "./app-input-status.js";
 import type { ProcessMemoryUsage } from "./app-process-memory.js";
-import { QueuedInputPanel } from "./app-queued-inputs.js";
+import {
+  QueuedInputPanel,
+  queuedInputListMaxRows,
+  useQueuedInputFold,
+} from "./app-queued-inputs.js";
 import { ModeSuggestionPanel } from "./app-mode-suggestion-panel.js";
 import { ModelSuggestionPanel } from "./app-model-suggestion-panel.js";
 import { useMcpSidebarStatus } from "./app-mcp-status.js";
@@ -186,6 +191,11 @@ export function AppView(props: {
   // Local patch (sidebar-fold): the state of the folded lists lives here and
   // not in the sidebar, which the narrow overlay unmounts when it closes.
   const sidebarFold = useSidebarFold();
+  // Local patch (terminal-queue-fold): the same for the list of the queue
+  // panel. The window of the revealed list follows the height of the terminal.
+  const { height: terminalHeight } = useTerminalDimensions();
+  const queuedFold = useQueuedInputFold(queuedInputs.length);
+  const queuedListMaxRows = queuedInputListMaxRows(terminalHeight);
   const sidebar = props.sidebarLayout.visible
     ? h(MemoizedSidebar, {
         subagents: props.subagents,
@@ -300,6 +310,10 @@ export function AppView(props: {
               onStatusCompactClick: readOnly ? undefined : props.onStatusCompactClick,
               // Local patch (terminal-steer-send-now).
               onSendQueuedNow: readOnly ? undefined : props.onSendQueuedNow,
+              // Local patch (terminal-queue-fold).
+              queuedListExpanded: queuedFold.expanded,
+              queuedListMaxRows,
+              onToggleQueuedList: readOnly ? undefined : queuedFold.toggle,
               // Local patch (process-memory-indicator).
               processMemory: props.processMemory,
               statusNotice: props.statusNotice,
@@ -358,6 +372,12 @@ export function ComposerInputArea(props: {
   onStatusCompactClick?: () => void;
   // Local patch (terminal-steer-send-now): the "send now" button of a row of the queue panel.
   onSendQueuedNow?: (pendingInputId: string) => void;
+  // Local patch (terminal-queue-fold): whether the list of the queue panel is
+  // revealed, the rows it may take while it is, and the click on the row that
+  // folds it. The view owns the state, as it does for the lists of the sidebar.
+  onToggleQueuedList?: () => void;
+  queuedListExpanded?: boolean;
+  queuedListMaxRows?: number;
   // Local patch (process-memory-indicator).
   processMemory?: ProcessMemoryUsage;
   statusNotice?: StatusNotice;
@@ -440,6 +460,10 @@ export function ComposerInputArea(props: {
       contentWidth: props.contentWidth,
       copy: props.copy,
       inputs: props.queuedInputs,
+      // Local patch (terminal-queue-fold).
+      expanded: props.queuedListExpanded,
+      listMaxRows: props.queuedListMaxRows,
+      onToggleExpansion: props.onToggleQueuedList,
       // Local patch (terminal-steer-send-now): without the handler no button is drawn.
       onSendQueuedNow: props.onSendQueuedNow,
     }),

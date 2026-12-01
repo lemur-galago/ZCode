@@ -328,6 +328,35 @@ Acceptance: queue A and B, then name B: the request after the cut carries B only
 
 Reason (2026-12-01): the first version had one button for the whole panel, `interruptActiveStepForSteer()` took no id, and the drain after the cut took every waiting guide at once; when the user named the second input, the first was delivered along with it. Fix: the id runs from the row of the panel through `sendQueuedNow(pendingInputId)` down to the runtime, `drainPendingInput` gained `onlyPendingInputId`, and only the drain after the cut carries it.
 
+#### Terminal queue panel: folding and scrolling (2026-12-01)
+
+The queue panel draws its first three inputs and names the rest behind a "+ N more queued" row. That row was plain text, so the `[ Send now ]` button of the fourth input on could not be reached. The row is a toggle now, and the revealed list scrolls on its own:
+
+```text
+click "+ N more queued"
+  -> the fold state of the view turns to revealed -> the panel draws again: every queued input, and the row reads "-N less"
+  -> the revealed list is drawn inside a window whose height is min(rows of the list, limit); while the rows fit the limit, the window is the whole list
+  -> once the rows exceed the limit, a mouse wheel turn over the window -> scrolls this list only, not the transcript
+click "-N less" -> folds back -> the first three inputs again
+the queue empties -> the fold state returns to folded
+```
+
+- State owner: the fold state (one boolean) belongs to the TUI view (`AppView`). It is UI-local state, not a fact of the queue; the panel and the composer area only receive `expanded`, `listMaxRows` and the toggle. The panel and the composer area are called as plain functions by tests and embedded hosts and cannot carry hooks, for the same reason the fold state of the sidebar lists lives in the view.
+- The limit: the revealed list takes at most `max(3, terminal rows - 22)` rows, the rule of the subagent list of the sidebar, which leaves the transcript and the composer their rows. An input with its button takes three rows (text, button, the line to the next). Panel height = border 2 + hint 1 + rows of the list + (inputs behind the fold) the fold row 1.
+- Without the toggle the row is not clickable: it stays the muted plain text it was, and the panel is line for line what it was.
+- No scrollbar: the stock slider of the window is hidden (as in the sidebar, whose glyphs the font of the user renders as small squares); an input cut by the bottom of the window says that there is more below.
+- Copy: folded, the row keeps `input.queuedMore(count)`; revealed, the way back is the local English "-N less", as the fold-back row of the sidebar (the copy tables have no entry for the way back).
+- The keyboard is unchanged: no key works the toggle, Enter keeps queueing, and the focus stays in the composer.
+- While inputs remain the revealed state stays, so that they can be picked one after the other; once the queue is empty and the panel is not drawn, the state returns to folded and the next queue starts folded.
+
+Acceptance (`packages/tui/tests/tui-queue-fold.test.ts`, the whole-TUI case in `tui-send-now.test.ts`):
+
+- Five queued inputs: folded, the first three and "+ 2 more queued" are drawn; with the toggle the row is clickable (`selectable: false`, stops the propagation on mouse up and toggles), without it the row is plain text.
+- Revealed, all five are drawn and the row reads "-2 less"; the next click folds back to the first three.
+- With a limit below the rows of the list, the list is a window as high as the limit; after the wheel scrolls to the bottom, the button of the fifth input is visible, and clicking it sends the fifth input only.
+- Empty the queue, then queue four: the panel is folded again.
+- Whole TUI: busy with five queued, a click on the fold row reveals the list, the wheel reaches its end, and the button of the fifth input sends `pending-5`.
+
 ### 文案合同
 
 下列模板是唯一文案基准，独立黄金样本位于 `packages/core/tests/fixtures/runtime-input-presentation.json`。模板只替换 `{body}` 等占位，不改写载荷正文；标点、空格、换行及其余文字逐字一致。

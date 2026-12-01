@@ -292,6 +292,13 @@ async function startBusyTui(options: Pick<TuiOptions, "sendQueuedNow">) {
       await settle();
     });
   };
+  // Local patch (terminal-queue-fold): a wheel turn over a target.
+  const wheel = async (target: { column: number; row: number }, direction: "down" | "up") => {
+    await act(async () => {
+      await terminal.mockMouse.scroll(target.column + 2, target.row, direction);
+      await settle();
+    });
+  };
 
   await act(async () => {
     outcome = runTuiWithRenderer(tuiOptions, terminal.renderer);
@@ -308,7 +315,7 @@ async function startBusyTui(options: Pick<TuiOptions, "sendQueuedNow">) {
     await outcome;
     actEnvironment.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
   };
-  return { click, close, find, frameRows, queued, terminal, type };
+  return { click, close, find, frameRows, queued, terminal, type, wheel };
 }
 
 test("in the whole TUI a click on the button of a row asks for that queued input to be sent now", async () => {
@@ -376,6 +383,85 @@ test("without the operation the whole TUI has no button to press", async () => {
     const rows = await tui.frameRows();
     assert.ok(rows.some((line) => line.includes("Queue (1)")), JSON.stringify(rows));
     assert.ok(!rows.some((line) => line.includes(QUEUED_SEND_NOW_LABEL)), JSON.stringify(rows));
+  } finally {
+    await tui.close();
+  }
+});
+
+// Local patch (terminal-queue-fold): the row of the hidden inputs unfolds the
+// list. The terminal here has thirty rows, so the revealed list of five inputs
+// gets a window of eight rows: the wheel over it reaches the inputs beyond the
+// first rows, and the button there sends only its input.
+test("in the whole TUI the fold row reveals the list, the wheel reaches its end, and the button there sends that input", async () => {
+  const sentNow: string[] = [];
+  const tui = await startBusyTui({
+    sendQueuedNow: async (pendingInputId) => {
+      sentNow.push(pendingInputId);
+      return { kind: "interrupting" };
+    },
+  });
+  try {
+    for (const index of [1, 2, 3, 4, 5]) await tui.type(`follow-up ${index}`);
+    assert.deepEqual(tui.queued, [
+      "follow-up 1",
+      "follow-up 2",
+      "follow-up 3",
+      "follow-up 4",
+      "follow-up 5",
+    ]);
+    let rows = await tui.frameRows();
+    assert.ok(
+      rows.some((line) => line.includes("+ 2 more queued")),
+      JSON.stringify(rows),
+    );
+    assert.equal(
+      rows.some((line) => line.includes("follow-up 4")),
+      false,
+      JSON.stringify(rows),
+    );
+
+    await tui.click(
+      (await tui.find("+ 2 more queued")) ?? assert.fail("the panel names the hidden inputs"),
+    );
+    rows = await tui.frameRows();
+    assert.ok(
+      rows.some((line) => line.includes("-2 less")),
+      JSON.stringify(rows),
+    );
+    assert.equal(
+      rows.some((line) => line.includes("follow-up 5")),
+      false,
+      JSON.stringify(rows),
+    );
+
+    const inside =
+      (await tui.find(QUEUED_SEND_NOW_LABEL, "follow-up 1")) ??
+      assert.fail("a row inside the window");
+    const buttonOf = (lines: string[], text: string) => {
+      const textRow = lines.findIndex((line) => line.includes(text));
+      return textRow >= 0 && (lines[textRow + 1]?.includes(QUEUED_SEND_NOW_LABEL) ?? false);
+    };
+    for (let turn = 0; turn < 40 && !buttonOf(rows, "follow-up 5"); turn += 1) {
+      await tui.wheel(inside, "down");
+      rows = await tui.frameRows();
+    }
+    assert.ok(buttonOf(rows, "follow-up 5"), JSON.stringify(rows));
+    assert.equal(
+      rows.some((line) => line.includes("follow-up 1")),
+      false,
+      JSON.stringify(rows),
+    );
+    // The list scrolled inside the composer area: the transcript above it and
+    // the hint of the panel did not move.
+    assert.ok(
+      rows.some((line) => line.includes("Submitted after the next tool call.")),
+      JSON.stringify(rows),
+    );
+    await tui.click(
+      (await tui.find(QUEUED_SEND_NOW_LABEL, "follow-up 5")) ??
+        assert.fail("the fifth input has its button"),
+    );
+    assert.deepEqual(sentNow, ["pending-5"]);
   } finally {
     await tui.close();
   }
