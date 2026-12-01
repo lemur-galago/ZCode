@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+// Local patch (windows-path-tests): a native absolute root; the code joins the
+// index path onto it, and only a native root yields the fixture's path.
+import { join, resolve } from "node:path";
 
 import {
   resolveProjectMemoryRetrievalBranch,
@@ -16,8 +19,8 @@ describe("project Memory retrieval branch", () => {
   });
 
   it("loads and seeds MEMORY.md only for the default-index branch", async () => {
-    const memoryRoot = "/storage/memories/projects/project-0123456789abcdef/memory";
-    const indexPath = `${memoryRoot}/MEMORY.md`;
+    const memoryRoot = resolve("/storage/memories/projects/project-0123456789abcdef/memory");
+    const indexPath = join(memoryRoot, "MEMORY.md");
     const content = "- [Database policy](database-policy.md) — use the real database";
     const defaultFileSystem = new MemoryFileSystem({ [indexPath]: content });
     const defaultReadFileState = new Map();
@@ -57,8 +60,8 @@ describe("project Memory retrieval branch", () => {
     { content: "---\ninternal: hidden\n---\n", name: "frontmatter-only" },
     { content: "<!-- hidden top-level comment -->\n", name: "top-level-comment-only" },
   ])("does not seed read state for $name MEMORY.md", async ({ content }) => {
-    const memoryRoot = "/storage/memories/projects/project-0123456789abcdef/memory";
-    const indexPath = `${memoryRoot}/MEMORY.md`;
+    const memoryRoot = resolve("/storage/memories/projects/project-0123456789abcdef/memory");
+    const indexPath = join(memoryRoot, "MEMORY.md");
     const fileSystem = new MemoryFileSystem({ [indexPath]: content });
     const readFileState = new Map();
     const runtime = {

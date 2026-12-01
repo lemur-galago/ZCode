@@ -19,6 +19,7 @@ import {
 import { createToolExecutor } from "../src/tool/executor.js";
 import { createToolRegistry } from "../src/tool/registry.js";
 import { resolveRuntimePermissionCapability } from "../src/tool/executor/permission-capability.js";
+import { setCmdReadonlyHostForTest } from "../src/tool/handlers/bash-cmd-readonly-policy.js";
 import {
   bashToolEntry,
   isBashInputConcurrencySafe,
@@ -35,32 +36,41 @@ describe("bash runtime permission capability", () => {
         source: "legacy-fallback",
         display: { name: dialect },
       };
-      for (const command of [String.raw`type # & python G:\temp\hello.py`, "type README.md"]) {
-        const input = { command };
-        const capability = resolveRuntimePermissionCapability(bashToolEntry, input, {
-          bashShellSelection,
-        });
-        expect(capability).toMatchObject({ readOnly: false, needsApproval: true });
-        for (const mode of ["build", "edit", "plan"] as const) {
-          const decision = new PermissionService().checkPermission(
-            { input, mode, riskLevel: capability.riskLevel, toolName: "Bash" },
-            capability,
-          );
-          expect(decision.decision).toBe(mode === "plan" ? "deny" : "ask");
+      // Local patch (windows-path-tests): on a Windows host a legacy-shell selection is
+      // executed by ComSpec (cmd.exe) and judged with the CMD read-only grammar, where
+      // `type README.md` is read-only. The fixture describes a POSIX host, whose legacy
+      // shell is /bin/sh, so the host is named instead of taken from the test machine.
+      setCmdReadonlyHostForTest({ platform: "linux", env: { PATH: "/usr/bin:/bin" } });
+      try {
+        for (const command of [String.raw`type # & python G:\temp\hello.py`, "type README.md"]) {
+          const input = { command };
+          const capability = resolveRuntimePermissionCapability(bashToolEntry, input, {
+            bashShellSelection,
+          });
+          expect(capability).toMatchObject({ readOnly: false, needsApproval: true });
+          for (const mode of ["build", "edit", "plan"] as const) {
+            const decision = new PermissionService().checkPermission(
+              { input, mode, riskLevel: capability.riskLevel, toolName: "Bash" },
+              capability,
+            );
+            expect(decision.decision).toBe(mode === "plan" ? "deny" : "ask");
+          }
+          expect(
+            new PermissionService().checkPermission(
+              {
+                input,
+                mode: "build",
+                planEnabled: true,
+                riskLevel: capability.riskLevel,
+                toolName: "Bash",
+              },
+              capability,
+              { version: 1, allow: [{ toolName: "Bash", ruleContent: command }] },
+            ).decision,
+          ).toBe("deny");
         }
-        expect(
-          new PermissionService().checkPermission(
-            {
-              input,
-              mode: "build",
-              planEnabled: true,
-              riskLevel: capability.riskLevel,
-              toolName: "Bash",
-            },
-            capability,
-            { version: 1, allow: [{ toolName: "Bash", ruleContent: command }] },
-          ).decision,
-        ).toBe("deny");
+      } finally {
+        setCmdReadonlyHostForTest(undefined);
       }
     },
   );
@@ -189,9 +199,14 @@ describe("bash runtime permission capability", () => {
       "noglob grep -R -n foo src",
     ];
 
+    // Local patch (windows-path-tests): the read-only policy never classifies xargs on
+    // win32 (bash-readonly-policy-argv.ts leaves it undecided), so there that one command
+    // stays gated while the rest of the set is read-only on every platform.
+    const gatedOnWin32 = process.platform === "win32";
     for (const command of commands) {
-      expect(isBashInputReadOnly({ command }), command).toBe(true);
-      expect(isBashInputConcurrencySafe({ command }), command).toBe(true);
+      const readOnly = !(gatedOnWin32 && command === "xargs grep -n foo");
+      expect(isBashInputReadOnly({ command }), command).toBe(readOnly);
+      expect(isBashInputConcurrencySafe({ command }), command).toBe(readOnly);
 
       const decision = service.checkPermission(
         {
@@ -202,8 +217,10 @@ describe("bash runtime permission capability", () => {
         },
         withRuntimeCapability({ command }),
       );
-      expect(decision.decision, command).toBe("allow");
-      expect(decision.ruleId, command).toBe("mode.build.readOnly");
+      expect(decision.decision, command).toBe(readOnly ? "allow" : "ask");
+      expect(decision.ruleId, command).toBe(
+        readOnly ? "mode.build.readOnly" : "mode.build.highRisk",
+      );
     }
   });
 

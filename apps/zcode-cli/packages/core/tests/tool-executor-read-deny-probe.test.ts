@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+// Local patch (windows-path-tests): a native absolute workspace, the same string on every platform.
+import { join, resolve } from "node:path";
 import {
   createRootTraceContext,
   createSessionId,
@@ -18,10 +20,10 @@ import { createToolRegistry } from "../src/tool/registry.js";
 import type { ReadFileStateMap } from "../src/tool/types.js";
 import { MemoryFileSystem } from "./memory-test-utils.js";
 
-const workspace = "/tmp/zcode-read-deny-probe";
-const denied = `${workspace}/secret.env`;
-const asked = `${workspace}/asked.ts`;
-const plain = `${workspace}/plain.ts`;
+const workspace = resolve("/tmp/zcode-read-deny-probe");
+const denied = join(workspace, "secret.env");
+const asked = join(workspace, "asked.ts");
+const plain = join(workspace, "plain.ts");
 const sessionRules: PermissionRuleset = {
   version: 1,
   scope: "session",
@@ -201,12 +203,11 @@ describe("compaction restore under a Read deny rule written as a relative path",
 
       // 一个文件两条：调用说明一条，结果一条。
       expect(texts).toHaveLength(2);
-      expect(texts[0]).toContain(`${workspace}/plain.ts`);
+      // The call is quoted as JSON: a native path with backslashes is escaped there.
+      expect(texts[0]).toContain(JSON.stringify(plain).slice(1, -1));
       expect(texts[1]).toContain("export const plain = 1;");
       expect(texts.join("\n")).not.toContain("TOKEN=1");
-      expect(restore.readFileStateEntries.map((entry) => entry.path)).toEqual([
-        `${workspace}/plain.ts`,
-      ]);
+      expect(restore.readFileStateEntries.map((entry) => entry.path)).toEqual([plain]);
       // 写回的记录保留原始写法，下一次 compaction 仍按它判定。
       expect(restore.readFileStateEntries.map((entry) => entry.requestedPath)).toEqual([
         "plain.ts",

@@ -1,3 +1,6 @@
+// Local patch (windows-path-tests): the fixture root is resolved to an absolute
+// path and its files are joined, so that they are absolute on Windows as well.
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   SessionEventType,
@@ -181,6 +184,9 @@ describe("subagent tool event projection", () => {
 
   it("mirrors child tool calls to the parent live event sink without persisting them as parent events", async () => {
     const sessionId = createSessionId("runtime-subagent-tool-events");
+    // Local patch (windows-path-tests): a rooted path without a drive is not
+    // absolute on Windows, so the fixture resolves its root and joins the file.
+    const work = resolve("/workspace/project");
     const eventStore = createTestSessionEventStore();
     const liveEvents: SessionEvent[] = [];
     let parentCallCount = 0;
@@ -194,14 +200,14 @@ describe("subagent tool event projection", () => {
           providerId: createModelProviderId("provider-test"),
           modelId: createModelId("parent-model"),
         },
-        workingDirectory: "/workspace/project",
+        workingDirectory: work,
         // 这些用例按前台 Agent 写成，关闭「Agent 总在后台」开关（07-subagent.md「ZCode 当前实现」）。
         subagents: { alwaysBackground: false },
       },
       {
         eventStore,
         fileSystemPort: new MemoryFileSystem({
-          "/workspace/project/README.md": "ZCode Explore reads this file.\n",
+          [join(work, "README.md")]: "ZCode Explore reads this file.\n",
         }),
         modelFactory: createTestModelFactory({
           async generateText(request: any) {

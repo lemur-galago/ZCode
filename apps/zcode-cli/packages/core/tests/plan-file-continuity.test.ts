@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   createRootTraceContext,
@@ -68,15 +69,18 @@ describe("plan file continuity", () => {
 
   it("returns a model-only plan_file_reference entry when the plan file exists", async () => {
     const sessionId = createSessionId("plan-file-reference");
+    // Local patch (windows-path-tests): the plan file path is built with the host path API
+    // and looked up as given, so the fixture uses native paths.
+    const workspaceRoot = resolve("/workspace/project");
     const fileSystemPort = new MemoryFileSystem({
-      "/workspace/project/.zcode/plans/plan-sess_plan-file-reference.md":
+      [join(workspaceRoot, ".zcode", "plans", "plan-sess_plan-file-reference.md")]:
         "1. Preserve plan marker E2E_PLAN_FILE_CONTINUITY",
     });
 
     const entry = await readApprovedPlanFileReferenceEntry({
       fileSystemPort,
       sessionId,
-      workspaceRoot: "/workspace/project",
+      workspaceRoot,
     });
 
     expect(entry).toMatchObject({

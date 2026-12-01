@@ -39,15 +39,18 @@ const validWebpBase64 = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
 
 describe("Bash cwd policy", () => {
   it("keeps cwd when resolved cwd stays inside workspace", () => {
+    // Local patch (windows-path-tests): without a platform option the policy uses the host
+    // platform, and a rooted path without a drive letter is not absolute on Windows.
+    const repo = resolve("/repo");
     expect(
       decideBashCwdPolicy({
         status: "completed",
         exitCode: 0,
-        resolvedCwd: "/repo/subdir",
-        workspaceRoot: "/repo",
+        resolvedCwd: join(repo, "subdir"),
+        workspaceRoot: repo,
         runtimeScope: "main",
       }),
-    ).toEqual({ nextWorkingDirectory: "/repo/subdir" });
+    ).toEqual({ nextWorkingDirectory: join(repo, "subdir") });
   });
 
   it("resets cwd and returns provider-visible stderr suffix when resolved cwd leaves workspace", () => {
@@ -78,12 +81,15 @@ describe("Bash cwd policy", () => {
   });
 
   it("treats macOS /private/tmp aliases as the same cwd boundary", () => {
+    // Local patch (windows-path-tests): the alias is only applied for a non-Windows
+    // platform, so the fixture names the platform it is about instead of using the host's.
     expect(
       decideBashCwdPolicy({
         status: "completed",
         exitCode: 0,
         resolvedCwd: "/private/tmp/repo/subdir",
         workspaceRoot: "/tmp/repo",
+        platform: "darwin",
         runtimeScope: "main",
       }),
     ).toEqual({ nextWorkingDirectory: "/tmp/repo/subdir" });
@@ -158,6 +164,8 @@ describe("Bash cwd policy", () => {
         exitCode: 0,
         resolvedCwd: "/tmp/repo",
         workspaceRoot: "/private/tmp/repo",
+        // Local patch (windows-path-tests): see the /private/tmp alias test above.
+        platform: "darwin",
         runtimeScope: "main",
       }),
     ).toEqual({ nextWorkingDirectory: "/private/tmp/repo" });
@@ -237,15 +245,17 @@ describe("Bash cwd policy", () => {
   );
 
   it("keeps cwd for workspace child directories whose names start with dot-dot", () => {
+    // Local patch (windows-path-tests): see the workspace containment test above.
+    const repo = resolve("/repo");
     expect(
       decideBashCwdPolicy({
         status: "completed",
         exitCode: 0,
-        resolvedCwd: "/repo/..cache",
-        workspaceRoot: "/repo",
+        resolvedCwd: join(repo, "..cache"),
+        workspaceRoot: repo,
         runtimeScope: "main",
       }),
-    ).toEqual({ nextWorkingDirectory: "/repo/..cache" });
+    ).toEqual({ nextWorkingDirectory: join(repo, "..cache") });
 
     expect(
       decideBashCwdPolicy({

@@ -1,3 +1,5 @@
+import { join, resolve } from "node:path";
+
 import { describe, expect, it, vi } from "vitest";
 import { createTestModelSelection } from "./test-model-selection.js";
 import {
@@ -544,14 +546,19 @@ describe("subagent provider-visible prompt assembly", () => {
     async (scope) => {
       const sessionId = createSessionId(`subagent-prompt-persistent-memory-${scope}`);
       const eventStore = createTestSessionEventStore();
+      // Local patch (windows-path-tests): the memory root is built with the
+      // native path module, so the fixture roots are resolved to be absolute
+      // on Windows, and the in-memory file keys join the root natively.
+      const storageRoot = resolve("/storage");
+      const workspaceRoot = resolve("/repo");
       const memoryRoot = resolvePersistentAgentMemoryRoot({
         agentName: "persistent-reviewer",
         scope,
-        storageRoot: "/storage",
-        workspaceRoot: "/repo",
+        storageRoot,
+        workspaceRoot,
       });
       const fileSystemPort = new MemoryFileSystem({
-        [`${memoryRoot}/MEMORY.md`]: "- [Review style](review-style.md) — keep reviews concise",
+        [join(memoryRoot, "MEMORY.md")]: "- [Review style](review-style.md) — keep reviews concise",
       });
       const parentRequests: any[] = [];
       const childRequests: any[] = [];
@@ -560,13 +567,13 @@ describe("subagent provider-visible prompt assembly", () => {
       const runtime = createTestAgentRuntime(
         sessionId,
         {
-          memory: { enabled: true, storageRoot: "/storage", use: true },
+          memory: { enabled: true, storageRoot, use: true },
           mode: "build",
           modelSelection: createTestModelSelection(createMainModelSelection()),
-          workingDirectory: "/repo",
+          workingDirectory: workspaceRoot,
           currentDate: "2026-06-04",
           envInfo: {
-            cwd: "/repo",
+            cwd: workspaceRoot,
             platform: "darwin",
             shell: "zsh",
             osVersion: "Darwin 24.3.0",
@@ -634,7 +641,7 @@ describe("subagent provider-visible prompt assembly", () => {
                       name: "Write",
                       input: {
                         content: "Keep reviews concise.",
-                        file_path: `${memoryRoot}/review-style.md`,
+                        file_path: join(memoryRoot, "review-style.md"),
                       },
                     },
                   ],
@@ -671,7 +678,7 @@ describe("subagent provider-visible prompt assembly", () => {
       expect(childToolNames).not.toContain("Edit");
       expect(childToolNames).not.toContain("Read");
       expect(fileSystemPort.createdDirectories).toContain(memoryRoot);
-      expect(fileSystemPort.files[`${memoryRoot}/review-style.md`]).toBe("Keep reviews concise.");
+      expect(fileSystemPort.files[join(memoryRoot, "review-style.md")]).toBe("Keep reviews concise.");
       expect(
         parentRequests[0].messages
           .map((message: any) => modelMessageContentToText(message.content))

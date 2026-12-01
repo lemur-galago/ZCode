@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import {
   createFileSystemError,
   type FileSystemLineEndings,
@@ -820,7 +820,9 @@ describe("Edit tool contract", () => {
       deny: [
         {
           toolName: "Edit",
-          ruleContent: `${tmpDir}/blocked/*`,
+          // Local patch (windows-path-tests): the rule is matched literally against the
+          // native file path, so it is built from the same directory as the path.
+          ruleContent: join(tmpDir, "blocked", "*"),
         },
       ],
     };
@@ -1005,7 +1007,9 @@ function createMemoryFileSystem(initial: Record<string, string>): MemoryFileSyst
       return { path: request.path, removed };
     },
     async listDirectory(request) {
-      const prefix = `${request.path.replace(/\/+$/u, "")}/`;
+      // Local patch (windows-path-tests): the fixture paths are native paths, so the
+      // directory prefix has to end with the native separator.
+      const prefix = `${request.path.replace(/[/\\]+$/u, "")}${sep}`;
       const entries = Array.from(files.keys())
         .filter((path) => path.startsWith(prefix))
         .map((path) => ({

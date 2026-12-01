@@ -310,8 +310,15 @@ describe("resumed subagent recomputes its mode from the parent", () => {
     firstMode: "yolo" | "build";
     after: { mode?: "build"; planEnabled?: boolean };
   }) {
+    // Local patch (windows-path-tests): the session id becomes a folder name
+    // under the output root, and Windows rejects the quotes and colons of a
+    // JSON blob in a name, so the resumed state gets a plain tag instead.
+    const afterTag = [
+      input.after.mode ?? "same-mode",
+      input.after.planEnabled ? "plan" : "no-plan",
+    ].join("-");
     const sessionId = createSessionId(
-      `resume-mode-${input.agentType}-${input.firstMode}-${JSON.stringify(input.after)}`,
+      `resume-mode-${input.agentType}-${input.firstMode}-${afterTag}`,
     );
     const executedCommands: string[] = [];
     const requests: PermissionBrokerRequest[] = [];

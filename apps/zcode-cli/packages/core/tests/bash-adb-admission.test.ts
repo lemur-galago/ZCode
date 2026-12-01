@@ -292,7 +292,10 @@ it.each(shells)(
         PATH: [workspace, ".", process.env.PATH ?? ""].join(delimiter),
         ADB_TEST_FAKE: fake,
         ADB_TEST_MARKER: marker,
-        NODE_OPTIONS: `--require "${preload}"`,
+        // Local patch (windows-path-tests): inside a quoted NODE_OPTIONS value a
+        // backslash is an escape, so a native preload path loses its separators;
+        // forward slashes are accepted by --require on every platform.
+        NODE_OPTIONS: `--require "${preload.replaceAll("\\", "/")}"`,
       },
     });
     const ctx = context(adapter, workspace, shell);

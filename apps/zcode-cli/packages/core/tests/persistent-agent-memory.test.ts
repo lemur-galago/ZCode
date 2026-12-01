@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -25,6 +25,11 @@ const scopeGuidance = JSON.parse(
   ),
 ) as Record<"user" | "project" | "local", string>;
 
+// Local patch (windows-path-tests): the scope roots are built with the native
+// path module, so the fixture roots are resolved to be absolute on Windows.
+const storageRoot = resolve("/storage");
+const workspaceRoot = resolve("/workspace/app");
+
 describe("persistent custom-agent memory", () => {
   it("uses the exact agent key replacement and three ZCode scope roots", () => {
     expect(sanitizePersistentAgentMemoryKey("reviewer/a b")).toBe("reviewer-a-b");
@@ -32,17 +37,20 @@ describe("persistent custom-agent memory", () => {
     expect(sanitizePersistentAgentMemoryKey("!!!")).toBe("---");
     expect(sanitizePersistentAgentMemoryKey("")).toBe("unknown");
 
-    expect(root("user")).toBe("/storage/agent-memory/reviewer-a-b");
-    expect(root("project")).toBe("/workspace/app/.zcode/agent-memory/reviewer-a-b");
-    expect(root("local")).toBe("/workspace/app/.zcode/agent-memory-local/reviewer-a-b");
+    expect(root("user")).toBe(join(storageRoot, "agent-memory", "reviewer-a-b"));
+    expect(root("project")).toBe(join(workspaceRoot, ".zcode", "agent-memory", "reviewer-a-b"));
+    expect(root("local")).toBe(
+      join(workspaceRoot, ".zcode", "agent-memory-local", "reviewer-a-b"),
+    );
   });
 
   it.each(["user", "project", "local"] as const)(
     "renders the exact empty %s-scope provider prompt",
     (scope) => {
       const memoryRoot = root(scope);
+      // Local patch (windows-path-tests): the prompt appends the native separator.
       const expected = fixture
-        .replace("<MEMORY_ROOT>", memoryRoot)
+        .replace("<MEMORY_ROOT>/", `${memoryRoot}${sep}`)
         .replace("<SCOPE_GUIDANCE>", scopeGuidance[scope]);
 
       expect(
@@ -164,12 +172,12 @@ describe("persistent custom-agent memory", () => {
 
     const loaded = await loadPersistentAgentMemory({
       fileSystemPort: fileSystem,
-      memory: { enabled: true, storageRoot: "/storage", use: true },
+      memory: { enabled: true, storageRoot, use: true },
       profile: customProfile({ memory: "user", tools: ["Write"] }),
-      workspaceRoot: "/workspace/app",
+      workspaceRoot,
     });
 
-    expect(loaded?.rootDir).toBe("/storage/agent-memory/reviewer-a-b");
+    expect(loaded?.rootDir).toBe(join(storageRoot, "agent-memory", "reviewer-a-b"));
     expect(loaded?.prompt).toContain("# Persistent Agent Memory");
   });
 });
@@ -178,8 +186,8 @@ function root(scope: "user" | "project" | "local"): string {
   return resolvePersistentAgentMemoryRoot({
     agentName: "reviewer/a b",
     scope,
-    storageRoot: "/storage",
-    workspaceRoot: "/workspace/app",
+    storageRoot,
+    workspaceRoot,
   });
 }
 
