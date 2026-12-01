@@ -25,11 +25,18 @@ import {
 import { SidebarSectionHeader } from "./app-sidebar-section-header.js";
 import { SubagentsSection } from "./app-sidebar-subagents.js";
 import type { SubagentItem, SubagentsController } from "./app-subagents.js";
+// Local patch (sidebar-mouse-resize): the drag handle on the left edge.
 import {
-  SIDEBAR_CONTENT_WIDTH,
+  SIDEBAR_EDGE_ID,
+  SIDEBAR_EDGE_OUTSIDE_COLUMNS,
+  SIDEBAR_EDGE_WIDTH,
+  type SidebarEdge,
+} from "./app-sidebar-resize.js";
+import {
   SIDEBAR_HORIZONTAL_PADDING_COLUMNS,
   SIDEBAR_SCROLLBOX_ID,
   SIDEBAR_WIDTH,
+  sidebarContentWidth,
   type SidebarListExpansion,
   type SidebarListId,
   type SidebarSectionId,
@@ -47,8 +54,7 @@ const h = React.createElement as (
 ) => React.ReactElement;
 
 const SIDEBAR_LABEL_WIDTH = 9;
-const SIDEBAR_ROW_VALUE_WIDTH = SIDEBAR_CONTENT_WIDTH - SIDEBAR_LABEL_WIDTH - 1;
-const SIDEBAR_TODO_CONTENT_WIDTH = SIDEBAR_CONTENT_WIDTH - 4;
+const SIDEBAR_TODO_MARKER_WIDTH = 4;
 const SIDEBAR_TODO_ROW_LIMIT = 6;
 // Local patch (sidebar-scrollbar): the workspace footer is one row; the
 // scrollbar column ends above it.
@@ -84,11 +90,20 @@ export type SidebarProps = SidebarState & {
   // app-view.tsx) draw itself again when the theme changes. It is the built-in
   // theme object of the active mode, so it changes only on a switch.
   theme?: TuiThemeTokens;
+  // Local patch (sidebar-mouse-resize): the width in columns - the stock one
+  // unless the edge was dragged - and the handlers of the edge, the drag
+  // handle; without them there is no handle.
+  width?: number;
+  edge?: SidebarEdge;
 };
 
 export function Sidebar(props: SidebarProps): React.ReactElement {
   const copy = props.copy ?? DEFAULT_TUI_COPY;
   const developerMode = props.developerMode === true;
+  // Local patch (sidebar-mouse-resize): the sections are drawn in the width
+  // minus the padding on both sides.
+  const width = props.width ?? SIDEBAR_WIDTH;
+  const contentWidth = sidebarContentWidth(width);
   return h(
     "box",
     {
@@ -101,9 +116,31 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
         // Local patch (sidebar-scroll): the sections scroll and the workspace
         // footer stays pinned.
         padding: SIDEBAR_HORIZONTAL_PADDING_COLUMNS,
-        width: SIDEBAR_WIDTH,
+        // Local patch (sidebar-mouse-resize): the dragged width, else the stock one.
+        width,
       },
     },
+    // Local patch (sidebar-mouse-resize): the left edge, the drag handle. It
+    // lies over the padding column and the column outside the sidebar, draws
+    // nothing, and covers no part of the sections.
+    props.edge
+      ? h("box", {
+          id: SIDEBAR_EDGE_ID,
+          key: "sidebar-edge",
+          onMouseDown: props.edge.mouseDown,
+          onMouseDrag: props.edge.mouseDrag,
+          onMouseOut: props.edge.mouseOut,
+          onMouseUp: props.edge.mouseUp,
+          selectable: false,
+          style: {
+            bottom: 0,
+            left: -SIDEBAR_EDGE_OUTSIDE_COLUMNS,
+            position: "absolute",
+            top: 0,
+            width: SIDEBAR_EDGE_WIDTH,
+          },
+        })
+      : null,
     h(
       "scrollbox",
       {
@@ -123,8 +160,8 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
       },
       h(
         "box",
-        { style: { flexDirection: "column", width: SIDEBAR_CONTENT_WIDTH } },
-        productVersionHeader(props.version),
+        { style: { flexDirection: "column", width: contentWidth } },
+        productVersionHeader(props.version, contentWidth),
         ...(developerMode
           ? [
               h(
@@ -134,18 +171,20 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
               ),
             ]
           : []),
-        sidebarSection(copy.sidebar.sections.status, statusLines(props)),
+        sidebarSection(copy.sidebar.sections.status, statusLines(props, contentWidth)),
         props.subagents
           ? h(SubagentsSection, {
               controller: props.subagents,
+              contentWidth,
               copy,
               expanded: props.sectionExpansion?.subagents ?? true,
               onToggle: () => props.onToggleSection?.("subagents"),
               onOpen: props.onOpenSubagent ?? props.subagents.open,
             })
           : null,
-        ...(developerMode ? [sidebarSection(copy.sidebar.sections.run, runLines(props))] : []),
+        ...(developerMode ? [sidebarSection(copy.sidebar.sections.run, runLines(props, contentWidth))] : []),
         McpSection({
+          contentWidth,
           copy,
           expanded: props.sectionExpansion?.mcp ?? true,
           mcpStatus: props.mcpStatus ?? DEFAULT_MCP_STATUS,
@@ -154,6 +193,7 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
           onToggleList: props.onToggleList && (() => props.onToggleList?.("mcp")),
         }),
         ModifiedFilesSection({
+          contentWidth,
           copy,
           expanded: props.sectionExpansion?.modifiedFiles ?? true,
           files: props.modifiedFiles,
@@ -161,14 +201,15 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
           listExpanded: props.listExpansion?.modifiedFiles,
           onToggleList: props.onToggleList && (() => props.onToggleList?.("modifiedFiles")),
         }),
-        ...(developerMode ? [sidebarSection(copy.sidebar.sections.context, contextLines(props))] : []),
-        sidebarSection(copy.sidebar.sections.todos, todoLines(props), {
+        ...(developerMode ? [sidebarSection(copy.sidebar.sections.context, contextLines(props, contentWidth))] : []),
+        sidebarSection(copy.sidebar.sections.todos, todoLines(props, contentWidth), {
           expanded: props.sectionExpansion?.todos ?? true,
           onToggle: () => props.onToggleSection?.("todos"),
         }),
         ...(developerMode
           ? [
               ApiSection({
+                contentWidth,
                 copy,
                 expanded: props.sectionExpansion?.apis ?? true,
                 networkRequests: props.networkRequests,
@@ -208,28 +249,31 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
     // clickable "➕" pinned to its right edge (opens the folder picker, same as the
     // composer-status badge) and shows the additional-directory count.
     props.onAddDirClick
-      ? workspaceFooterWithAddDir(props)
+      ? workspaceFooterWithAddDir(props, contentWidth)
       : h(
           "text",
           { key: "workspace-footer", style: { ...SIDEBAR_TEXT_ROW_STYLE, fg: palette.muted } },
-          workspaceFooterLabel(props),
+          workspaceFooterLabel(props, contentWidth),
         ),
   );
 }
 
-function workspaceFooterWithAddDir(props: SidebarProps): React.ReactElement {
+function workspaceFooterWithAddDir(
+  props: SidebarProps,
+  contentWidth: number,
+): React.ReactElement {
   const count = props.additionalDirectoryCount ?? 0;
   const countText = count > 0 ? `(+${count}) ` : "";
   const listDirs = props.onListDirsClick;
   const labelBudget = Math.max(
     1,
-    SIDEBAR_CONTENT_WIDTH - SIDEBAR_ADD_DIR_GLYPH_WIDTH - displayWidth(countText),
+    contentWidth - SIDEBAR_ADD_DIR_GLYPH_WIDTH - displayWidth(countText),
   );
   return h(
     "box",
     {
       key: "workspace-footer",
-      style: { flexDirection: "row", flexShrink: 0, height: 1, width: SIDEBAR_CONTENT_WIDTH },
+      style: { flexDirection: "row", flexShrink: 0, height: 1, width: contentWidth },
     },
     h(
       "text",
@@ -283,7 +327,10 @@ function workspaceFooterValue(props: SidebarProps): string {
   return branch ? `${workspace}:${branch}` : workspace;
 }
 
-function productVersionHeader(version: string | undefined): React.ReactElement {
+function productVersionHeader(
+  version: string | undefined,
+  contentWidth: number,
+): React.ReactElement {
   return h(
     "box",
     {
@@ -292,7 +339,7 @@ function productVersionHeader(version: string | undefined): React.ReactElement {
         flexDirection: "row",
         flexShrink: 0,
         height: 1,
-        width: SIDEBAR_CONTENT_WIDTH,
+        width: contentWidth,
       },
     },
     h(
@@ -315,7 +362,7 @@ function productVersionHeader(version: string | undefined): React.ReactElement {
         style: {
           ...SIDEBAR_TEXT_ROW_STYLE,
           fg: palette.muted,
-          width: SIDEBAR_CONTENT_WIDTH - PRODUCT_NAME_WIDTH,
+          width: contentWidth - PRODUCT_NAME_WIDTH,
         },
       },
       ` ${version ?? DEFAULT_PRODUCT_VERSION}`,
@@ -355,49 +402,55 @@ function sidebarSection(
   );
 }
 
-function statusLines(props: SidebarProps): React.ReactNode[] {
+function statusLines(props: SidebarProps, contentWidth: number): React.ReactNode[] {
   const copy = props.copy ?? DEFAULT_TUI_COPY;
   const lines = [
     textLine(
-      truncateDisplay(props.status, SIDEBAR_CONTENT_WIDTH),
+      truncateDisplay(props.status, contentWidth),
       props.busy ? palette.accent : palette.text,
       "status",
     ),
-    rowLine(copy.sidebar.status.last, props.lastEvent, "last"),
+    rowLine(contentWidth, copy.sidebar.status.last, props.lastEvent, "last"),
   ];
 
   for (const detail of props.statusDetails.slice(0, 2)) {
     lines.push(
-      textLine(truncateDisplay(detail, SIDEBAR_CONTENT_WIDTH), palette.warning, `detail-${detail}`),
+      textLine(truncateDisplay(detail, contentWidth), palette.warning, `detail-${detail}`),
     );
   }
   if (props.lastError) {
     lines.push(
-      textLine(truncateDisplay(props.lastError, SIDEBAR_CONTENT_WIDTH), palette.danger, "error"),
+      textLine(truncateDisplay(props.lastError, contentWidth), palette.danger, "error"),
     );
   }
   return lines;
 }
 
-function runLines(props: SidebarProps): React.ReactNode[] {
+function runLines(props: SidebarProps, contentWidth: number): React.ReactNode[] {
   const copy = props.copy ?? DEFAULT_TUI_COPY;
   const modelParts = modelDisplayParts(props.model);
   return [
-    rowLine(copy.sidebar.run.mode, props.mode, "mode"),
-    rowLine(copy.sidebar.run.provider, modelParts.provider, "provider"),
-    rowLine(copy.sidebar.run.model, modelParts.model, "model"),
-    rowLine(copy.sidebar.run.thought, props.thoughtLevel, "thought"),
+    rowLine(contentWidth, copy.sidebar.run.mode, props.mode, "mode"),
+    rowLine(contentWidth, copy.sidebar.run.provider, modelParts.provider, "provider"),
+    rowLine(contentWidth, copy.sidebar.run.model, modelParts.model, "model"),
+    rowLine(contentWidth, copy.sidebar.run.thought, props.thoughtLevel, "thought"),
     // Local patch (adddir-command): the workspace row grows a clickable "➕"
     // pinned to its right edge (opens the folder picker, same as the
     // composer-status badge) and shows the additional-directory count. Emoji
     // glyph: 2 terminal cells (displayWidth undercounts astral emoji).
     props.onAddDirClick
-      ? workspaceRowWithAddDir(props)
-      : rowLine(copy.sidebar.run.workspace, props.workspaceDirectory ?? "-", "workspace"),
-    rowLine(copy.sidebar.run.turn, props.activeTurnId ?? "-", "turn"),
-    rowLine(copy.sidebar.run.trace, props.traceId ?? "-", "trace"),
-    rowLine(copy.sidebar.run.messages, String(props.messageCount), "messages"),
+      ? workspaceRowWithAddDir(props, contentWidth)
+      : rowLine(
+          contentWidth,
+          copy.sidebar.run.workspace,
+          props.workspaceDirectory ?? "-",
+          "workspace",
+        ),
+    rowLine(contentWidth, copy.sidebar.run.turn, props.activeTurnId ?? "-", "turn"),
+    rowLine(contentWidth, copy.sidebar.run.trace, props.traceId ?? "-", "trace"),
+    rowLine(contentWidth, copy.sidebar.run.messages, String(props.messageCount), "messages"),
     rowLine(
+      contentWidth,
       copy.sidebar.run.draft,
       props.draft ? copy.sidebar.run.draftChars(props.draft.length) : copy.sidebar.run.draftEmpty,
       "draft",
@@ -408,13 +461,16 @@ function runLines(props: SidebarProps): React.ReactNode[] {
 const SIDEBAR_ADD_DIR_GLYPH = "➕";
 const SIDEBAR_ADD_DIR_GLYPH_WIDTH = 2;
 
-function workspaceRowWithAddDir(props: SidebarProps): React.ReactElement {
+function workspaceRowWithAddDir(
+  props: SidebarProps,
+  contentWidth: number,
+): React.ReactElement {
   const copy = props.copy ?? DEFAULT_TUI_COPY;
   const count = props.additionalDirectoryCount ?? 0;
   const countText = count > 0 ? `(+${count}) ` : "";
   const valueBudget = Math.max(
     1,
-    SIDEBAR_ROW_VALUE_WIDTH - SIDEBAR_ADD_DIR_GLYPH_WIDTH - displayWidth(countText),
+    rowValueWidth(contentWidth) - SIDEBAR_ADD_DIR_GLYPH_WIDTH - displayWidth(countText),
   );
   return h(
     "box",
@@ -461,22 +517,25 @@ function workspaceRowWithAddDir(props: SidebarProps): React.ReactElement {
   );
 }
 
-function contextLines(props: SidebarProps): React.ReactNode[] {
+function contextLines(props: SidebarProps, contentWidth: number): React.ReactNode[] {
   const copy = props.copy ?? DEFAULT_TUI_COPY;
   const usage = props.usage;
   return [
     rowLine(
+      contentWidth,
       copy.sidebar.context.window,
       formatOptionalNumber(props.contextUsage.contextWindow),
       "window",
     ),
-    rowLine(copy.sidebar.context.used, contextUsedLabel(props.contextUsage), "used"),
+    rowLine(contentWidth, copy.sidebar.context.used, contextUsedLabel(props.contextUsage), "used"),
     rowLine(
+      contentWidth,
       copy.sidebar.context.tokens,
       usage ? `${formatNumber(usage.totalTokens)} ${copy.sidebar.cache.total}` : "-",
       "tokens",
     ),
     rowLine(
+      contentWidth,
       copy.sidebar.context.inputOutput,
       usage
         ? `${formatNumber(usage.inputTokens)} in / ${formatNumber(usage.outputTokens)} out`
@@ -484,12 +543,19 @@ function contextLines(props: SidebarProps): React.ReactNode[] {
       "io",
     ),
     rowLine(
+      contentWidth,
       copy.sidebar.context.reason,
       usage ? formatNumber(usage.reasoningTokens) : "-",
-      "reasoning",
+      "reason",
     ),
-    rowLine(copy.sidebar.context.cache, cacheHitLabel(usage, props.cacheStats, copy), "cache"),
     rowLine(
+      contentWidth,
+      copy.sidebar.context.cache,
+      cacheHitLabel(usage, props.cacheStats, copy),
+      "cache",
+    ),
+    rowLine(
+      contentWidth,
       copy.sidebar.context.cacheReadWrite,
       cacheReadWriteLabel(usage, props.cacheStats, copy),
       "cache-rw",
@@ -497,11 +563,16 @@ function contextLines(props: SidebarProps): React.ReactNode[] {
   ];
 }
 
-function todoLines(props: SidebarProps): React.ReactNode[] {
+function todoLines(props: SidebarProps, contentWidth: number): React.ReactNode[] {
   const copy = props.copy ?? DEFAULT_TUI_COPY;
   const completed = props.todos.filter((todo) => todo.status === "completed").length;
   const lines = [
-    rowLine(copy.sidebar.todos.progress, `${completed}/${props.todos.length}`, "todo-progress"),
+    rowLine(
+      contentWidth,
+      copy.sidebar.todos.progress,
+      `${completed}/${props.todos.length}`,
+      "todo-progress",
+    ),
   ];
 
   if (props.todos.length === 0) {
@@ -514,7 +585,7 @@ function todoLines(props: SidebarProps): React.ReactNode[] {
     .entries()) {
     lines.push(
       textLine(
-        `${todoMarker(todo.status)} ${truncateDisplay(todo.content, SIDEBAR_TODO_CONTENT_WIDTH)}`,
+        `${todoMarker(todo.status)} ${truncateDisplay(todo.content, contentWidth - SIDEBAR_TODO_MARKER_WIDTH)}`,
         todoColor(todo.status),
         `todo-${index}-${todo.content}`,
       ),
@@ -531,9 +602,19 @@ function todoLines(props: SidebarProps): React.ReactNode[] {
   return lines;
 }
 
-function rowLine(label: string, value: string, key: string): React.ReactElement {
+/** The columns the value of a "label value" row has. */
+function rowValueWidth(contentWidth: number): number {
+  return contentWidth - SIDEBAR_LABEL_WIDTH - 1;
+}
+
+function rowLine(
+  contentWidth: number,
+  label: string,
+  value: string,
+  key: string,
+): React.ReactElement {
   return textLine(
-    `${padEndDisplay(label, SIDEBAR_LABEL_WIDTH)} ${truncateDisplay(value, SIDEBAR_ROW_VALUE_WIDTH)}`,
+    `${padEndDisplay(label, SIDEBAR_LABEL_WIDTH)} ${truncateDisplay(value, rowValueWidth(contentWidth))}`,
     palette.text,
     key,
   );
@@ -589,8 +670,8 @@ function cacheReadWriteLabel(
   });
 }
 
-function workspaceFooterLabel(props: SidebarProps): string {
-  return truncateDisplay(workspaceFooterValue(props), SIDEBAR_CONTENT_WIDTH);
+function workspaceFooterLabel(props: SidebarProps, contentWidth: number): string {
+  return truncateDisplay(workspaceFooterValue(props), contentWidth);
 }
 
 function formatOptionalNumber(value: number | undefined): string {

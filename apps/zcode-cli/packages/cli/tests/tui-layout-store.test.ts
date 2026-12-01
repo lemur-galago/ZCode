@@ -16,15 +16,25 @@ import { runTuiCommand } from "../src/tui-command.js";
 
 // Local patch (composer-mouse-resize): the size the composer frame was dragged
 // to is kept between runs.
+// Local patch (sidebar-mouse-resize): so is the width the edge of the sidebar
+// was dragged to, in the same file.
 
-test("the layout is read from a JSON object that holds a number of rows", () => {
+test("the layout is read from a JSON object that holds numbers of rows and columns", () => {
   assert.deepEqual(parseTuiLayout('{\n  "composerRows": 14\n}\n'), { composerRows: 14 });
   assert.deepEqual(parseTuiLayout("{}"), {});
   assert.deepEqual(parseTuiLayout('{"composerRows":"nine"}'), {});
   assert.deepEqual(parseTuiLayout('{"composerRows":2.9}'), { composerRows: 2 });
   assert.deepEqual(parseTuiLayout('{"composerRows":-3}'), { composerRows: 0 });
+  assert.deepEqual(parseTuiLayout('{"sidebarWidth": 70}'), { sidebarWidth: 70 });
+  assert.deepEqual(parseTuiLayout('{"sidebarWidth":"wide"}'), {});
+  assert.deepEqual(parseTuiLayout('{"sidebarWidth":70.9}'), { sidebarWidth: 70 });
+  assert.deepEqual(parseTuiLayout('{"sidebarWidth":-3}'), { sidebarWidth: 0 });
+  assert.deepEqual(parseTuiLayout('{"composerRows": 14, "sidebarWidth": 70}'), {
+    composerRows: 14,
+    sidebarWidth: 70,
+  });
   // Whatever else the file holds is none of the layout.
-  assert.deepEqual(parseTuiLayout('{"sidebarWidth":42}'), {});
+  assert.deepEqual(parseTuiLayout('{"paneWidth":42}'), {});
   // A text that is no JSON object is no layout.
   assert.equal(parseTuiLayout("not json"), undefined);
   assert.equal(parseTuiLayout("[14]"), undefined);
@@ -84,6 +94,18 @@ test("a write keeps what else the file holds and replaces a file that is no obje
       future: true,
     });
 
+    // The width of the sidebar joins the size of the composer, and the other
+    // way round: a write replaces what it names and nothing else.
+    await store.write({ sidebarWidth: 70 });
+    assert.deepEqual(await store.read(), { composerRows: 5, sidebarWidth: 70 });
+    await store.write({ composerRows: 6 });
+    assert.deepEqual(await store.read(), { composerRows: 6, sidebarWidth: 70 });
+    assert.deepEqual(JSON.parse(await readFile(filePath, "utf8")), {
+      composerRows: 6,
+      sidebarWidth: 70,
+      future: true,
+    });
+
     await writeFile(filePath, "garbage", "utf8");
     assert.equal(await store.read(), undefined);
     await store.write({ composerRows: 7 });
@@ -130,22 +152,29 @@ test("the TUI starts from the kept size and reports a new one through the store 
     const bare = seen.at(-1);
     assert.ok(bare);
     assert.equal((await bare.loadStartupOptions?.())?.initialComposerRows, undefined);
-    await bare.writeLayout?.({ composerRows: 9 });
+    assert.equal((await bare.loadStartupOptions?.())?.initialSidebarWidth, undefined);
+    await bare.writeLayout?.({ composerRows: 9, sidebarWidth: 70 });
     assert.deepEqual(await readdir(directory), []);
 
     // The file the embedder names: read at the start, written on the way.
-    await writeFile(tuiLayoutPath, '{"composerRows":11}', "utf8");
+    await writeFile(tuiLayoutPath, '{"composerRows":11,"sidebarWidth":70}', "utf8");
     assert.equal(await runTuiCommand(ctx, options, depsWith({ tuiLayoutPath }), "test"), 0);
     const filed = seen.at(-1);
     assert.ok(filed);
-    assert.equal((await filed.loadStartupOptions?.())?.initialComposerRows, 11);
+    const startup = await filed.loadStartupOptions?.();
+    assert.equal(startup?.initialComposerRows, 11);
+    assert.equal(startup?.initialSidebarWidth, 70);
     await filed.writeLayout?.({ composerRows: 6 });
-    assert.deepEqual(JSON.parse(await readFile(tuiLayoutPath, "utf8")), { composerRows: 6 });
+    await filed.writeLayout?.({ sidebarWidth: 80 });
+    assert.deepEqual(JSON.parse(await readFile(tuiLayoutPath, "utf8")), {
+      composerRows: 6,
+      sidebarWidth: 80,
+    });
 
     // The store the embedder brings is the one the TUI gets.
     const writes: unknown[] = [];
     const own = {
-      read: async () => ({ composerRows: 4 }),
+      read: async () => ({ composerRows: 4, sidebarWidth: 60 }),
       write: async (layout: unknown) => {
         writes.push(layout);
       },
@@ -154,9 +183,11 @@ test("the TUI starts from the kept size and reports a new one through the store 
     const embedded = seen.at(-1);
     assert.ok(embedded);
     assert.equal((await embedded.loadStartupOptions?.())?.initialComposerRows, 4);
+    assert.equal((await embedded.loadStartupOptions?.())?.initialSidebarWidth, 60);
     assert.equal(embedded.writeLayout, own.write);
     await embedded.writeLayout?.({ composerRows: 3 });
-    assert.deepEqual(writes, [{ composerRows: 3 }]);
+    await embedded.writeLayout?.({ sidebarWidth: 50 });
+    assert.deepEqual(writes, [{ composerRows: 3 }, { sidebarWidth: 50 }]);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

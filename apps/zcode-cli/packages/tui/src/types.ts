@@ -89,7 +89,9 @@ export type TuiWriteClipboardText = (text: string) => Promise<void> | void;
 // Local patch (composer-mouse-resize): the layout of the TUI the host keeps
 // between runs - today the size the composer frame was dragged to, in rows
 // of its editor.
-export type TuiLayout = { composerRows?: number };
+// Local patch (sidebar-mouse-resize): the width the sidebar was dragged to,
+// in columns, is kept the same way.
+export type TuiLayout = { composerRows?: number; sidebarWidth?: number };
 export type TuiReadLayout = () => Promise<TuiLayout | undefined> | TuiLayout | undefined;
 export type TuiWriteLayout = (layout: TuiLayout) => Promise<void> | void;
 
@@ -355,6 +357,9 @@ export type TuiOptions = {
   // Local patch (composer-mouse-resize): the size the composer frame was last
   // dragged to; the field starts there instead of at the stock size.
   initialComposerRows?: number;
+  // Local patch (sidebar-mouse-resize): the width the edge of the sidebar was
+  // last dragged to; the sidebar starts there instead of at the stock width.
+  initialSidebarWidth?: number;
   // Local patch (adddir-command): additional working directories for this
   // process; shown as a count next to the composer folder badge.
   initialWorkingDirectories?: readonly string[];
@@ -412,6 +417,8 @@ export type TuiStartupOptions = Pick<
   | "initialModel"
   | "initialThoughtLevel"
   | "initialComposerRows"
+  // Local patch (sidebar-mouse-resize).
+  | "initialSidebarWidth"
   | "initialWorkingDirectories"
   | "loginRequired"
   | "locale"

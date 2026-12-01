@@ -17,12 +17,13 @@ const h = React.createElement as (
 const MCP_SERVER_ROW_LIMIT = 5;
 const MCP_STATUS_WIDTH = 12;
 const MCP_META_WIDTH = 13;
-const MCP_NAME_WIDTH = SIDEBAR_CONTENT_WIDTH - MCP_STATUS_WIDTH - MCP_META_WIDTH - 2;
 const SIDEBAR_LABEL_WIDTH = 9;
-const SIDEBAR_ROW_VALUE_WIDTH = SIDEBAR_CONTENT_WIDTH - SIDEBAR_LABEL_WIDTH - 1;
 const SIDEBAR_TEXT_ROW_STYLE = { flexShrink: 0, height: 1, truncate: true, wrapMode: "none" };
 
 export function McpSection(props: {
+  // Local patch (sidebar-mouse-resize): the columns the section is drawn in;
+  // the stock ones unless given.
+  contentWidth?: number;
   copy: TuiCopy;
   expanded: boolean;
   // Local patch (sidebar-fold): the servers behind the "+N more" row.
@@ -41,6 +42,7 @@ export function McpSection(props: {
       },
     },
     SidebarSectionHeader({
+      contentWidth: props.contentWidth,
       expanded: props.expanded,
       onToggle: props.onToggle,
       title: props.copy.sidebar.sections.mcp,
@@ -52,14 +54,16 @@ export function McpSection(props: {
 function mcpLines(
   copy: TuiCopy,
   state: McpSidebarState,
-  list: { listExpanded?: boolean; onToggleList?: () => void },
+  list: { contentWidth?: number; listExpanded?: boolean; onToggleList?: () => void },
 ): React.ReactNode[] {
+  const contentWidth = list.contentWidth ?? SIDEBAR_CONTENT_WIDTH;
   const entries = Object.entries(state.servers).sort(([left], [right]) =>
     left.localeCompare(right),
   );
   const connected = entries.filter(([, server]) => server.status === "connected").length;
   const lines = [
     rowLine(
+      contentWidth,
       copy.sidebar.mcp.servers,
       copy.sidebar.mcp.summary({ connected, total: entries.length }),
       "mcp-summary",
@@ -86,12 +90,13 @@ function mcpLines(
     0,
     visibleSidebarRowCount(entries.length, MCP_SERVER_ROW_LIMIT, list.listExpanded),
   );
+  const columns = mcpColumns(copy, shown, contentWidth);
   for (const [name, status] of shown) {
-    lines.push(mcpServerLine(copy, name, status));
+    lines.push(mcpServerLine(copy, name, status, columns));
     if (status.error) {
       lines.push(
         textLine(
-          truncateDisplay(status.error, SIDEBAR_CONTENT_WIDTH),
+          truncateDisplay(status.error, contentWidth),
           palette.warning,
           `mcp-${name}-error`,
         ),
@@ -112,19 +117,55 @@ function mcpLines(
   return lines;
 }
 
-function mcpServerLine(copy: TuiCopy, name: string, status: McpServerStatus): React.ReactElement {
+function mcpServerLine(
+  copy: TuiCopy,
+  name: string,
+  status: McpServerStatus,
+  columns: McpColumns,
+): React.ReactElement {
   const statusLabel = copy.sidebar.mcp.status[status.status];
-  const meta = `${status.transport} ${copy.sidebar.mcp.tools(status.toolCount)}`;
   return textLine(
-    `${padEndDisplay(statusLabel, MCP_STATUS_WIDTH)} ${truncateDisplay(name, MCP_NAME_WIDTH)} ${truncateDisplay(meta, MCP_META_WIDTH)}`,
+    `${padEndDisplay(statusLabel, MCP_STATUS_WIDTH)} ${truncateDisplay(name, columns.name)} ${truncateDisplay(mcpMeta(copy, status), columns.meta)}`,
     serverStatusColor(status.status),
     `mcp-${name}`,
   );
 }
 
-function rowLine(label: string, value: string, key: string): React.ReactElement {
+function mcpMeta(copy: TuiCopy, status: McpServerStatus): string {
+  return `${status.transport} ${copy.sidebar.mcp.tools(status.toolCount)}`;
+}
+
+type McpColumns = { meta: number; name: number };
+
+/**
+ * The widths of the name and the meta column of the server rows. At the
+ * stock width they are the stock ones. In a wider sidebar the meta column
+ * first grows to show the longest of its texts whole, and the name takes
+ * the rest.
+ */
+function mcpColumns(
+  copy: TuiCopy,
+  shown: [string, McpServerStatus][],
+  contentWidth: number,
+): McpColumns {
+  const stockName = SIDEBAR_CONTENT_WIDTH - MCP_STATUS_WIDTH - MCP_META_WIDTH - 2;
+  const extra = contentWidth - SIDEBAR_CONTENT_WIDTH;
+  const longestMeta = Math.max(
+    MCP_META_WIDTH,
+    ...shown.map(([, status]) => displayWidth(mcpMeta(copy, status))),
+  );
+  const meta = Math.min(MCP_META_WIDTH + extra, longestMeta);
+  return { meta, name: stockName + (MCP_META_WIDTH - meta) + extra };
+}
+
+function rowLine(
+  contentWidth: number,
+  label: string,
+  value: string,
+  key: string,
+): React.ReactElement {
   return textLine(
-    `${padEndDisplay(label, SIDEBAR_LABEL_WIDTH)} ${truncateDisplay(value, SIDEBAR_ROW_VALUE_WIDTH)}`,
+    `${padEndDisplay(label, SIDEBAR_LABEL_WIDTH)} ${truncateDisplay(value, contentWidth - SIDEBAR_LABEL_WIDTH - 1)}`,
     palette.text,
     key,
   );

@@ -16,14 +16,14 @@ const COLLAPSED_MARKER = "▶";
 // header is drawn. A module-level constant kept the color of the default dark
 // theme, which made every section header of the sidebar invisible on the light
 // theme - the headers are the collapse toggles of the sections.
-function sidebarSectionHeaderStyle(): Record<string, unknown> {
+function sidebarSectionHeaderStyle(contentWidth: number): Record<string, unknown> {
   return {
     attributes: TextAttributes.BOLD,
     fg: palette.text,
     flexShrink: 0,
     height: 1,
     truncate: true,
-    width: SIDEBAR_CONTENT_WIDTH,
+    width: contentWidth,
     wrapMode: "none",
   };
 }
@@ -33,6 +33,9 @@ type MouseEventLike = {
 };
 
 export function SidebarSectionHeader(props: {
+  // Local patch (sidebar-mouse-resize): the columns the header is drawn in;
+  // the stock ones unless given.
+  contentWidth?: number;
   expanded: boolean;
   onToggle?: () => void;
   title: string;
@@ -46,7 +49,7 @@ export function SidebarSectionHeader(props: {
         props.onToggle?.();
       },
       selectable: false,
-      style: sidebarSectionHeaderStyle(),
+      style: sidebarSectionHeaderStyle(props.contentWidth ?? SIDEBAR_CONTENT_WIDTH),
     },
     `${marker} ${props.title}`,
   );

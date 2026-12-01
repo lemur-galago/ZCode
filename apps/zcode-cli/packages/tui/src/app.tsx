@@ -139,7 +139,12 @@ export function TuiApp({
   const [inputCursorToEndVersion, setInputCursorToEndVersion] = useState(0);
   // dwf 运行态镜像：共享 reducer 逐事件维护 + 冷启动一次性补种，无第二时钟。
   const workflowRuns = useTuiWorkflowRuns({ copy: copy.tui, options, setMessages });
-  const sidebar = useSidebarController();
+  // Local patch (sidebar-mouse-resize): the sidebar starts at the width the
+  // host kept and reports the width its edge is dragged to.
+  const sidebar = useSidebarController({
+    initialSidebarWidth: options.initialSidebarWidth,
+    writeLayout: options.writeLayout,
+  });
   const subagents = useSubagents(options);
 
   const abortControllerRef = useRef<AbortController | undefined>(undefined);
@@ -670,6 +675,9 @@ export function TuiApp({
     setDraftValue,
     sidebarLayout: sidebar.layout,
     sidebarSections: sidebar.sections,
+    // Local patch (sidebar-mouse-resize).
+    sidebarWidth: sidebar.width,
+    sidebarEdge: sidebar.edge,
     effortOptions: effortCommand.filteredOptions,
     effortSelection: effortCommand.selection,
     modelOptions: modelCommand.filteredOptions,

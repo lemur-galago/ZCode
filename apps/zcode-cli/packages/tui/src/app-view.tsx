@@ -23,6 +23,8 @@ import { ModelSuggestionPanel } from "./app-model-suggestion-panel.js";
 import { useMcpSidebarStatus } from "./app-mcp-status.js";
 import { Sidebar } from "./app-sidebar.js";
 import { useSidebarFold } from "./app-sidebar-fold.js";
+// Local patch (sidebar-mouse-resize): the handlers of the left edge.
+import type { SidebarEdge } from "./app-sidebar-resize.js";
 import {
   type SidebarLayout,
   type SidebarSectionId,
@@ -117,6 +119,10 @@ export function AppView(props: {
   setDraftValue: (value: string) => void;
   sidebarLayout: SidebarLayout;
   sidebarSections: SidebarSectionExpansion;
+  // Local patch (sidebar-mouse-resize): the width the sidebar is drawn at and
+  // the handlers of its left edge; the stock width and no handle unless given.
+  sidebarWidth?: number;
+  sidebarEdge?: SidebarEdge;
   slashCommands: readonly NonNullable<TuiOptions["slashCommands"]>[number][];
   slashSelection?: SlashSelectionState;
   status: string;
@@ -220,6 +226,9 @@ export function AppView(props: {
         onToggleList: sidebarFold.onToggleList,
         // Local patch (panel-memo): the theme, see SidebarProps.
         theme,
+        // Local patch (sidebar-mouse-resize): the dragged width and its handle.
+        width: props.sidebarWidth,
+        edge: props.sidebarEdge,
       })
     : null;
 
