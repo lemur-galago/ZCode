@@ -2,7 +2,7 @@
 // Tool Path Normalization Helpers
 // ============================================================
 
-import path, { normalize } from "node:path";
+import path from "node:path";
 import { platform as currentPlatform } from "node:process";
 
 export type ToolPathPlatform = NodeJS.Platform;
@@ -16,8 +16,10 @@ export function normalizeToolPathForComparison(
   filePath: string,
   platform: ToolPathPlatform = currentPlatform,
 ): string {
+  // Local patch (windows-path-tests): the platform names the path API, not the
+  // host: a POSIX path is normalized with the POSIX rules on a Windows host too.
   const normalized =
-    platform === "win32" ? normalizeWindowsToolPath(filePath) : normalize(filePath);
+    platform === "win32" ? normalizeWindowsToolPath(filePath) : path.posix.normalize(filePath);
   return normalized.normalize("NFC");
 }
 
