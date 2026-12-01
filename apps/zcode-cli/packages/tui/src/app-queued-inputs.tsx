@@ -15,6 +15,11 @@ const QUEUED_INPUT_VISIBLE_COUNT = 3;
 const QUEUED_INPUT_PANEL_CHROME_ROWS = 2;
 const QUEUED_INPUT_HINT_ROWS = 1;
 const QUEUED_INPUT_ROW_HEIGHT = 1;
+// Local patch (terminal-steer-send-now): under the text of an input its button
+// takes a row of its own, and a line separates that input from the next one.
+const QUEUED_INPUT_SEND_NOW_ROWS = 1;
+const QUEUED_INPUT_SEPARATOR_ROWS = 1;
+export const QUEUED_INPUT_SEPARATOR = "─";
 const QUEUED_INPUT_INDEX_WIDTH = 4;
 const QUEUED_INPUT_FALLBACK_CONTENT_WIDTH = 80;
 const QUEUED_INPUT_MIN_CONTENT_WIDTH = 12;
@@ -25,7 +30,6 @@ const QUEUED_INPUT_MIN_CONTENT_WIDTH = 12;
 // purpose: no key can trigger it by accident, and the plain Enter keeps
 // queueing as before.
 export const QUEUED_SEND_NOW_LABEL = "[ Send now ]";
-const QUEUED_SEND_NOW_GAP_WIDTH = 1;
 
 type QueuedSendNowHandler = (pendingInputId: string) => void;
 
@@ -46,7 +50,7 @@ export function QueuedInputPanel({
   const visible = inputs.slice(0, QUEUED_INPUT_VISIBLE_COUNT);
   const hiddenCount = Math.max(0, inputs.length - visible.length);
   const rowContentWidth = normalizeQueuedInputContentWidth(contentWidth);
-  const sendNowWidth = onSendQueuedNow === undefined ? 0 : queuedSendNowWidth(rowContentWidth);
+  const sendNow = onSendQueuedNow !== undefined && queuedSendNowFits(rowContentWidth);
 
   return h(
     "box",
@@ -57,7 +61,7 @@ export function QueuedInputPanel({
         border: true,
         borderColor: palette.border,
         flexDirection: "column",
-        height: queuedInputPanelHeight(inputs.length),
+        height: queuedInputPanelHeight(inputs.length, sendNow),
         marginBottom: 1,
         paddingLeft: 1,
         paddingRight: 1,
@@ -65,20 +69,23 @@ export function QueuedInputPanel({
       },
     },
     h("text", { key: "hint", style: { fg: palette.muted } }, copy.input.queuedSubmitHint),
-    ...visible.map((input, index) =>
-      h(QueuedInputRow, {
+    ...visible.flatMap((input, index) => {
+      // Local patch (terminal-steer-send-now): the panel used to have one
+      // button that sent the whole queue. A row now hands its own id to the
+      // runtime and sends only its input.
+      const row = h(QueuedInputRow, {
         contentWidth: rowContentWidth,
         input,
         key: input.id,
-        // Local patch (terminal-steer-send-now): the panel used to have one
-        // button that sent the whole queue. A row now hands its own id to the
-        // runtime and sends only its input.
-        onSendNow:
-          onSendQueuedNow && sendNowWidth > 0 ? () => onSendQueuedNow(input.id) : undefined,
+        onSendNow: onSendQueuedNow && sendNow ? () => onSendQueuedNow(input.id) : undefined,
         position: index + 1,
-        sendNowWidth,
-      }),
-    ),
+      });
+      // Local patch (terminal-steer-send-now): the line between this input and
+      // the next one; there is none under the last.
+      return sendNow && index < visible.length - 1
+        ? [row, h(QueuedInputSeparator, { key: `separator-${input.id}`, width: rowContentWidth })]
+        : [row];
+    }),
     hiddenCount > 0
       ? h("text", { key: "more", style: { fg: palette.muted } }, copy.input.queuedMore(hiddenCount))
       : null,
@@ -114,25 +121,28 @@ export function removeQueuedInputs(current: QueuedInput[], ids: readonly string[
   return current.filter((input) => !idsToRemove.has(input.id));
 }
 
-function queuedInputPanelHeight(inputCount: number): number {
+function queuedInputPanelHeight(inputCount: number, sendNow: boolean): number {
   const visibleCount = Math.min(Math.max(0, inputCount), QUEUED_INPUT_VISIBLE_COUNT);
   const hiddenRows = inputCount > visibleCount ? 1 : 0;
+  // Local patch (terminal-steer-send-now): the button row of every input and
+  // the line between two of them.
+  const sendNowRows = sendNow ? visibleCount * QUEUED_INPUT_SEND_NOW_ROWS : 0;
+  const separatorRows = sendNow ? Math.max(0, visibleCount - 1) * QUEUED_INPUT_SEPARATOR_ROWS : 0;
   return (
     QUEUED_INPUT_PANEL_CHROME_ROWS +
     QUEUED_INPUT_HINT_ROWS +
     visibleCount * QUEUED_INPUT_ROW_HEIGHT +
+    sendNowRows +
+    separatorRows +
     hiddenRows
   );
 }
 
-// Local patch (terminal-steer-send-now): the cells the button takes in a row:
-// the gap before it and its label. A row that cannot hold it next to the
-// shortest text draws none, instead of painting over the border of the panel.
-function queuedSendNowWidth(rowContentWidth: number): number {
-  const block = QUEUED_SEND_NOW_GAP_WIDTH + QUEUED_SEND_NOW_LABEL.length;
-  return rowContentWidth - QUEUED_INPUT_INDEX_WIDTH - block >= QUEUED_INPUT_MIN_CONTENT_WIDTH
-    ? block
-    : 0;
+// Local patch (terminal-steer-send-now): whether a row is wide enough for the
+// button under its text, after the index. A narrower panel draws none, instead
+// of painting over the border of the panel.
+function queuedSendNowFits(rowContentWidth: number): boolean {
+  return rowContentWidth - QUEUED_INPUT_INDEX_WIDTH >= QUEUED_SEND_NOW_LABEL.length;
 }
 
 // queued-input-collapse: queued rows have a fixed height of one line, so a
@@ -147,24 +157,22 @@ function QueuedInputRow({
   input,
   onSendNow,
   position,
-  sendNowWidth,
 }: {
   contentWidth: number;
   input: QueuedInput;
   // Local patch (terminal-steer-send-now): the click target of this row's button; absent when the row draws none.
   onSendNow?: () => void;
   position: number;
-  sendNowWidth: number;
 }): React.ReactElement {
   const indexLabel = `${position}.`;
   const collapsedText = collapseQueuedInputText(input.text);
   const textWidth = Math.max(
     QUEUED_INPUT_MIN_CONTENT_WIDTH,
-    contentWidth - QUEUED_INPUT_INDEX_WIDTH - sendNowWidth,
+    contentWidth - QUEUED_INPUT_INDEX_WIDTH,
   );
   const text = truncateDisplay(collapsedText, textWidth);
 
-  return h(
+  const textRow = h(
     "box",
     {
       style: {
@@ -197,29 +205,63 @@ function QueuedInputRow({
       },
       text,
     ),
-    // The text keeps the width of what it shows; the spacer takes the rest of
-    // the row, so that the button ends at its right edge, before the padding.
-    sendNowWidth > 0
-      ? h("box", { key: "spacer", style: { flexGrow: 1, minWidth: QUEUED_SEND_NOW_GAP_WIDTH } })
-      : null,
-    // Local patch (terminal-steer-send-now): the bracketed label is the click
-    // target. The handler stops the event, as the segments of the status row
-    // do, so that the press does not move the focus or start a selection.
-    onSendNow
-      ? h(
-          "text",
-          {
-            key: "send-now",
-            onMouseDown: (event: { preventDefault: () => void; stopPropagation: () => void }) => {
-              event.preventDefault();
-              event.stopPropagation();
-              onSendNow();
-            },
-            style: { fg: palette.accent, flexShrink: 0 },
+  );
+  if (!onSendNow) return textRow;
+
+  // Local patch (terminal-steer-send-now): the button sits on a row of its own
+  // under the text, where the text starts, so that the text keeps the whole
+  // width of the row. The bracketed label is the click target. The handler
+  // stops the event, as the segments of the status row do, so that the press
+  // does not move the focus or start a selection.
+  return h(
+    "box",
+    {
+      style: {
+        flexDirection: "column",
+        height: QUEUED_INPUT_ROW_HEIGHT + QUEUED_INPUT_SEND_NOW_ROWS,
+        width: "100%",
+      },
+    },
+    textRow,
+    h(
+      "box",
+      {
+        key: "send-now",
+        style: {
+          flexDirection: "row",
+          height: QUEUED_INPUT_SEND_NOW_ROWS,
+          paddingLeft: QUEUED_INPUT_INDEX_WIDTH,
+          width: "100%",
+        },
+      },
+      h(
+        "text",
+        {
+          onMouseDown: (event: { preventDefault: () => void; stopPropagation: () => void }) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onSendNow();
           },
-          QUEUED_SEND_NOW_LABEL,
-        )
-      : null,
+          style: { fg: palette.accent, flexShrink: 0 },
+        },
+        QUEUED_SEND_NOW_LABEL,
+      ),
+    ),
+  );
+}
+
+// Local patch (terminal-steer-send-now): a line in the color of the border of
+// the panel between two inputs, so that a text and the button under it read
+// as one input.
+function QueuedInputSeparator({ width }: { width: number }): React.ReactElement {
+  return h(
+    "box",
+    { style: { flexDirection: "row", height: QUEUED_INPUT_SEPARATOR_ROWS, width: "100%" } },
+    h(
+      "text",
+      { style: { fg: palette.border, flexShrink: 0 } },
+      QUEUED_INPUT_SEPARATOR.repeat(width),
+    ),
   );
 }
 
