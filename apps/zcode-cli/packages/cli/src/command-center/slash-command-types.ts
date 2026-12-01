@@ -128,6 +128,14 @@ export type SlashCommand =
       rawName: string;
       type: "known";
     }
+  // Local patch (adddir-command): the parser knows the command, so the union
+  // has to know it too, or every comparison with it fails the typecheck.
+  | {
+      args: string;
+      name: "adddir";
+      rawName: string;
+      type: "known";
+    }
   | {
       args: string;
       rawName: string;
