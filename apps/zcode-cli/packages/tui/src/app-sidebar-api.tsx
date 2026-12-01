@@ -16,7 +16,6 @@ const h = React.createElement as (
 ) => React.ReactElement;
 
 const SIDEBAR_LABEL_WIDTH = 9;
-const SIDEBAR_ROW_VALUE_WIDTH = SIDEBAR_CONTENT_WIDTH - SIDEBAR_LABEL_WIDTH - 1;
 const COMPACT_IDENTIFIER_PREFIX_LENGTH = 8;
 const COMPACT_IDENTIFIER_SUFFIX_LENGTH = 4;
 const UUID_IDENTIFIER_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -24,6 +23,9 @@ const SIDEBAR_TEXT_ROW_STYLE = { flexShrink: 0, height: 1, truncate: true, wrapM
 const API_REQUEST_ROW_LIMIT = 5;
 
 export function ApiSection(props: {
+  // Local patch (sidebar-mouse-resize): the columns the section is drawn in;
+  // the stock ones unless given.
+  contentWidth?: number;
   copy: TuiCopy;
   expanded: boolean;
   // Local patch (sidebar-fold): the requests behind the "+N more" row.
@@ -43,6 +45,7 @@ export function ApiSection(props: {
       },
     },
     SidebarSectionHeader({
+      contentWidth: props.contentWidth,
       expanded: props.expanded,
       onToggle: props.onToggle,
       title: props.copy.sidebar.sections.apis,
@@ -52,6 +55,7 @@ export function ApiSection(props: {
 }
 
 function apiLines(props: {
+  contentWidth?: number;
   copy: TuiCopy;
   listExpanded?: boolean;
   networkRequests: NetworkRequest[];
@@ -59,20 +63,24 @@ function apiLines(props: {
   usage?: ModelUsageSummary;
 }): React.ReactNode[] {
   const usage = props.usage;
+  const contentWidth = props.contentWidth ?? SIDEBAR_CONTENT_WIDTH;
   const pending = props.networkRequests.filter((request) => request.status === "pending").length;
   const failed = props.networkRequests.filter((request) => request.status === "error").length;
   const lines = [
     rowLine(
+      contentWidth,
       props.copy.sidebar.api.model,
       usage ? String(usage.modelRequestCount) : "-",
       "api-model",
     ),
     rowLine(
+      contentWidth,
       props.copy.sidebar.api.server,
       usage ? `fetch ${usage.webFetchRequests} / search ${usage.webSearchRequests}` : "-",
       "api-server",
     ),
     rowLine(
+      contentWidth,
       props.copy.sidebar.api.requests,
       props.networkRequests.length > 0
         ? `${pending} pending / ${failed} error / ${props.networkRequests.length} recent`
@@ -91,7 +99,11 @@ function apiLines(props: {
     visibleSidebarRowCount(props.networkRequests.length, API_REQUEST_ROW_LIMIT, props.listExpanded),
   )) {
     lines.push(
-      textLine(formatRequestLine(request, props.copy), requestColor(request), `api-${request.id}`),
+      textLine(
+        formatRequestLine(request, props.copy, contentWidth),
+        requestColor(request),
+        `api-${request.id}`,
+      ),
     );
   }
   const foldRow = sidebarFoldRow({
@@ -105,9 +117,14 @@ function apiLines(props: {
   return lines;
 }
 
-function rowLine(label: string, value: string, key: string): React.ReactElement {
+function rowLine(
+  contentWidth: number,
+  label: string,
+  value: string,
+  key: string,
+): React.ReactElement {
   return textLine(
-    `${padEndDisplay(label, SIDEBAR_LABEL_WIDTH)} ${truncateDisplay(value, SIDEBAR_ROW_VALUE_WIDTH)}`,
+    `${padEndDisplay(label, SIDEBAR_LABEL_WIDTH)} ${truncateDisplay(value, contentWidth - SIDEBAR_LABEL_WIDTH - 1)}`,
     palette.text,
     key,
   );
@@ -122,17 +139,21 @@ function padEndDisplay(value: string, targetCells: number): string {
   return `${visible}${" ".repeat(Math.max(0, targetCells - displayWidth(visible)))}`;
 }
 
-function formatRequestLine(request: NetworkRequest, copy: TuiCopy): string {
+function formatRequestLine(
+  request: NetworkRequest,
+  copy: TuiCopy,
+  contentWidth: number,
+): string {
   const status = requestStatusLabel(request, copy);
   const method = request.method.toUpperCase();
   const target = requestTargetLabel(request);
   const duration = request.durationMs === undefined ? "" : ` ${formatDuration(request.durationMs)}`;
   const prefix = `${status} ${method} `;
-  if (!duration) return truncateDisplay(`${prefix}${target}`, SIDEBAR_CONTENT_WIDTH);
+  if (!duration) return truncateDisplay(`${prefix}${target}`, contentWidth);
 
-  const urlWidth = SIDEBAR_CONTENT_WIDTH - prefix.length - duration.length;
+  const urlWidth = contentWidth - prefix.length - duration.length;
   if (urlWidth <= 0) {
-    return truncateDisplay(`${prefix}${target}${duration}`, SIDEBAR_CONTENT_WIDTH);
+    return truncateDisplay(`${prefix}${target}${duration}`, contentWidth);
   }
   return `${prefix}${truncateDisplay(target, urlWidth)}${duration}`;
 }

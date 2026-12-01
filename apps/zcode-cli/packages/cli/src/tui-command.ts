@@ -100,6 +100,9 @@ export const runTuiCommand = async (
             // Local patch (composer-mouse-resize): the field starts at the size
             // it was last dragged to.
             initialComposerRows: layout?.composerRows,
+            // Local patch (sidebar-mouse-resize): the sidebar starts at the
+            // width it was last dragged to.
+            initialSidebarWidth: layout?.sidebarWidth,
             slashCommands: listSlashCommandSuggestions(customCommands, { workflowMode }),
             workspaceGitBranch,
           };

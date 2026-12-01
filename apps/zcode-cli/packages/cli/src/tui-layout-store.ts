@@ -8,6 +8,8 @@ import type { RunDependencies } from "./cli-types.js";
 // frame to is kept between runs. It lives in a small file of its own next to
 // the user config - the layout of a TUI is not a setting of the config
 // schema - and nothing of it is read before the TUI asks.
+// Local patch (sidebar-mouse-resize): the width the user dragged the edge of
+// the sidebar to is kept in the same file.
 
 export const TUI_LAYOUT_FILE_NAME = "tui-layout.json";
 
@@ -20,9 +22,16 @@ export function parseTuiLayout(text: string): TuiLayout | undefined {
     return undefined;
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-  const { composerRows } = parsed as Record<string, unknown>;
-  if (typeof composerRows !== "number" || !Number.isFinite(composerRows)) return {};
-  return { composerRows: Math.max(0, Math.floor(composerRows)) };
+  const { composerRows, sidebarWidth } = parsed as Record<string, unknown>;
+  const layout: TuiLayout = {};
+  if (isCount(composerRows)) layout.composerRows = Math.max(0, Math.floor(composerRows));
+  // Local patch (sidebar-mouse-resize).
+  if (isCount(sidebarWidth)) layout.sidebarWidth = Math.max(0, Math.floor(sidebarWidth));
+  return layout;
+}
+
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
 }
 
 type TuiLayoutPathDependencies = Pick<

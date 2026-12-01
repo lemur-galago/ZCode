@@ -12,12 +12,16 @@ const h = React.createElement;
 type ClickEvent = { stopPropagation(): void };
 
 export function SubagentsSection({
+  contentWidth,
   controller,
   copy,
   expanded,
   onToggle,
   onOpen,
 }: {
+  // Local patch (sidebar-mouse-resize): the columns the rows are drawn in;
+  // the stock ones unless given.
+  contentWidth?: number;
   controller: SubagentsController;
   copy: TuiCopy;
   expanded: boolean;
@@ -28,6 +32,7 @@ export function SubagentsSection({
   const { height } = useTerminalDimensions();
   const { directory, selected } = controller;
   const labels = copy.sidebar.subagents;
+  const rowWidth = (contentWidth ?? SIDEBAR_CONTENT_WIDTH) - 1;
   const items = [...directory.running, ...(endedOpen ? directory.ended.items : [])];
   const contentHeight =
     items.length * 2 +
@@ -37,6 +42,7 @@ export function SubagentsSection({
     "box",
     { style: { flexDirection: "column", flexShrink: 0, marginTop: 1 } },
     h(SidebarSectionHeader, {
+      contentWidth,
       title: `${labels.title} (${directory.running.length})`,
       expanded,
       onToggle,
@@ -98,7 +104,7 @@ export function SubagentsSection({
                 },
                 truncateDisplay(
                   `${selected?.childSessionId === item.childSessionId ? "›" : "·"} ${item.title}`,
-                  SIDEBAR_CONTENT_WIDTH - 1,
+                  rowWidth,
                 ),
               ),
               h(
@@ -113,7 +119,7 @@ export function SubagentsSection({
                 },
                 truncateDisplay(
                   `  ${item.subagentType} · ${labels.status[item.status]}`,
-                  SIDEBAR_CONTENT_WIDTH - 1,
+                  rowWidth,
                 ),
               ),
             ),

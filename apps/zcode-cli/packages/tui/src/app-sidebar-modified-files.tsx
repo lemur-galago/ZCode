@@ -15,9 +15,11 @@ const h = React.createElement as (
 
 const MODIFIED_FILE_ROW_LIMIT = 6;
 const MODIFIED_FILE_COUNT_WIDTH = 7;
-const MODIFIED_FILE_PATH_WIDTH = SIDEBAR_CONTENT_WIDTH - MODIFIED_FILE_COUNT_WIDTH * 2;
 
 export function ModifiedFilesSection(props: {
+  // Local patch (sidebar-mouse-resize): the columns the section is drawn in;
+  // the stock ones unless given.
+  contentWidth?: number;
   copy: TuiCopy;
   expanded: boolean;
   files: ModifiedFileStat[];
@@ -36,6 +38,7 @@ export function ModifiedFilesSection(props: {
       },
     },
     SidebarSectionHeader({
+      contentWidth: props.contentWidth,
       expanded: props.expanded,
       onToggle: props.onToggle,
       title: props.copy.sidebar.sections.modifiedFiles,
@@ -47,7 +50,7 @@ export function ModifiedFilesSection(props: {
 function modifiedFileLines(
   copy: TuiCopy,
   files: ModifiedFileStat[],
-  list: { listExpanded?: boolean; onToggleList?: () => void },
+  list: { contentWidth?: number; listExpanded?: boolean; onToggleList?: () => void },
 ): React.ReactNode[] {
   if (files.length === 0) {
     return [
@@ -55,11 +58,12 @@ function modifiedFileLines(
     ];
   }
 
+  const contentWidth = list.contentWidth ?? SIDEBAR_CONTENT_WIDTH;
   const visibleFiles = files.slice(
     0,
     visibleSidebarRowCount(files.length, MODIFIED_FILE_ROW_LIMIT, list.listExpanded),
   );
-  const lines = visibleFiles.map((file) => modifiedFileLine(file));
+  const lines = visibleFiles.map((file) => modifiedFileLine(file, contentWidth));
   const foldRow = sidebarFoldRow({
     count: files.length - MODIFIED_FILE_ROW_LIMIT,
     expanded: list.listExpanded,
@@ -71,9 +75,10 @@ function modifiedFileLines(
   return lines;
 }
 
-function modifiedFileLine(file: ModifiedFileStat): React.ReactElement {
+function modifiedFileLine(file: ModifiedFileStat, contentWidth: number): React.ReactElement {
   const additions = countLabel("+", file.additions);
   const deletions = countLabel("-", file.deletions);
+  const pathWidth = contentWidth - MODIFIED_FILE_COUNT_WIDTH * 2;
 
   return h(
     "box",
@@ -81,7 +86,7 @@ function modifiedFileLine(file: ModifiedFileStat): React.ReactElement {
       key: file.filePath,
       style: {
         flexDirection: "row",
-        width: SIDEBAR_CONTENT_WIDTH,
+        width: contentWidth,
       },
     },
     h(
@@ -90,10 +95,10 @@ function modifiedFileLine(file: ModifiedFileStat): React.ReactElement {
         style: {
           fg: palette.muted,
           flexShrink: 0,
-          width: MODIFIED_FILE_PATH_WIDTH,
+          width: pathWidth,
         },
       },
-      truncatePlain(file.filePath, MODIFIED_FILE_PATH_WIDTH),
+      truncatePlain(file.filePath, pathWidth),
     ),
     h(
       "text",
