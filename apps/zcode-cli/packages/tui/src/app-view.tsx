@@ -437,6 +437,21 @@ export function ComposerInputArea(props: {
     React.Fragment,
     null,
     props.loginRequired ? h(LoginRequiredPanel, { copy: props.copy }) : null,
+    // Local patch (terminal-queue-order): the queue panel comes first, right
+    // under the transcript. The lists of suggestions belong to the draft being
+    // typed and sit next to the field, the way a completion does; the queue is
+    // about inputs already typed, like the transcript above it.
+    h(QueuedInputPanel, {
+      contentWidth: props.contentWidth,
+      copy: props.copy,
+      inputs: props.queuedInputs,
+      // Local patch (terminal-queue-fold).
+      expanded: props.queuedListExpanded,
+      listMaxRows: props.queuedListMaxRows,
+      onToggleExpansion: props.onToggleQueuedList,
+      // Local patch (terminal-steer-send-now): without the handler no button is drawn.
+      onSendQueuedNow: props.onSendQueuedNow,
+    }),
     props.fileMention
       ? h(FileMentionPanel, {
           contentWidth: props.contentWidth,
@@ -483,17 +498,6 @@ export function ComposerInputArea(props: {
           selectedIndex: props.slashSelection.selectedIndex,
         })
       : null,
-    h(QueuedInputPanel, {
-      contentWidth: props.contentWidth,
-      copy: props.copy,
-      inputs: props.queuedInputs,
-      // Local patch (terminal-queue-fold).
-      expanded: props.queuedListExpanded,
-      listMaxRows: props.queuedListMaxRows,
-      onToggleExpansion: props.onToggleQueuedList,
-      // Local patch (terminal-steer-send-now): without the handler no button is drawn.
-      onSendQueuedNow: props.onSendQueuedNow,
-    }),
     h(InputPane, {
       busy: props.busy,
       contentWidth: props.contentWidth,

@@ -312,7 +312,7 @@ test("a revealed queue fits a short terminal with the stock field as well (30 ro
   }
 });
 
-test("a panel opened above a revealed queue is cut from the window, and given back when it closes", async () => {
+test("a list of suggestions opened between the queue and the composer is cut from the window, and given back when it closes", async () => {
   const tui = await startBusyTui({
     composerRows: 5,
     height: 51,
@@ -324,18 +324,19 @@ test("a panel opened above a revealed queue is cut from the window, and given ba
     await assertOnScreen(tui, 51);
     assert.equal(tui.windowRows(), 25);
 
-    // A mode command typed while the queue is shown: its suggestion list
-    // opens above the panel, and the window gives up the rows it takes.
+    // A mode command typed while the queue is shown: its list opens under
+    // the panel, next to the field, and the window gives up the rows it takes.
     await tui.type("/mode");
     let rows = await assertOnScreen(tui, 51);
-    // The panel of the modes lies between the transcript and the queue.
-    const modesPanel = (lines: string[]) => lines.some((line) => line.includes("Modes"));
-    assert.ok(modesPanel(rows), JSON.stringify(rows));
-    assert.ok(
-      rows.findIndex((line) => line.includes("Modes")) <
-        rows.findIndex((line) => line.includes("Queue (17)")),
-      JSON.stringify(rows),
-    );
+    // Local patch (terminal-queue-order): the queue stays right under the
+    // transcript; the list of the modes lies between the panel and the frame
+    // of the composer, the way a completion sits by its field.
+    const rowOf = (lines: string[], needle: string) =>
+      lines.findIndex((line) => line.includes(needle));
+    const queueTop = rowOf(rows, "Queue (17)");
+    const modesTop = rowOf(rows, "Modes");
+    const frameTop = rowOf(rows, "╭");
+    assert.ok(queueTop >= 0 && queueTop < modesTop && modesTop < frameTop, JSON.stringify(rows));
     const cut = tui.windowRows();
     assert.ok(cut !== undefined && cut < 25, `the window shrank: ${cut}`);
     assert.deepEqual(tui.frameGeometry(), { bottom: 49, height: 9, top: 40 });

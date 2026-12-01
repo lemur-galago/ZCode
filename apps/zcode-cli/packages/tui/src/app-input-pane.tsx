@@ -39,6 +39,9 @@ export const INPUT_PANE_MIN_HEIGHT = INPUT_MIN_EDITOR_ROWS + INPUT_CHROME_ROWS;
 export const INPUT_PANE_MAX_HEIGHT = INPUT_MAX_EDITOR_ROWS + INPUT_CHROME_ROWS;
 export const INPUT_PANE_BORDER = true;
 export const INPUT_PANE_BORDER_STYLE = "rounded";
+// Local patch (terminal-queue-order): the id of the frame, for the view to
+// measure what lies between the queue panel and the field.
+export const INPUT_PANE_ID = "input-pane";
 export const INPUT_PANE_STATUS_SPACER_STYLE = {
   flexGrow: 1,
   minHeight: 0,
@@ -246,6 +249,7 @@ export function InputPane({
   return h(
     "box",
     {
+      id: INPUT_PANE_ID,
       title,
       // Local patch (composer-mouse-resize): the drag of the top border.
       ref: setFrameRef,
