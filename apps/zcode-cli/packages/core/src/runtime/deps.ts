@@ -261,6 +261,8 @@ export type {
   CompletedToolPartMetadata,
 } from "@zcode/contracts";
 export type { ToolCall, TurnAttachment, TurnState } from "../agent/turn-state.js";
+// Local patch (terminal-steer-send-now): the result of interruptActiveStepForSteer().
+export type { TurnStepInterruptResult } from "./types.js";
 export {
   activeSessionMessages,
   hydrateMessageHistoryFromSession,

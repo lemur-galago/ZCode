@@ -41,6 +41,7 @@ import {
   type AssistantHistoryBlock,
 } from "../../agent/message-history.js";
 import { commitTurnRequestEntries } from "./turn-output-token-continuation.js";
+import { stepAbortSignalOf } from "./turn-step-interrupt.js";
 
 const STREAMING_TOOL_CANCEL_DRAIN_TIMEOUT_MS = 250;
 const STREAMING_TOOL_EXECUTION_MODE = "readOnly";
@@ -65,7 +66,11 @@ export function createStreamingToolCoordinator(
   let discardedToolInputBytes = 0;
 
   const abortOnTurnCancel = () => abortController.abort();
-  state.turnAbortSignal.addEventListener("abort", abortOnTurnCancel, { once: true });
+  // Local patch (terminal-steer-send-now): the scope of the step carries a Stop
+  // of the turn and a "send now" alike; it is the same object for the whole step.
+  const stepScope = stepAbortSignalOf(state);
+  if (stepScope.aborted) abortController.abort();
+  stepScope.addEventListener("abort", abortOnTurnCancel, { once: true });
 
   const admit = (toolCall: ModelToolCall) => {
     const accepted = acceptedToolCalls.get(toolCall.id);
@@ -129,7 +134,7 @@ export function createStreamingToolCoordinator(
       streamedToolResults: settlement.streamedToolResults,
       toolCalls: settlement.toolCalls,
     });
-    state.turnAbortSignal.removeEventListener("abort", abortOnTurnCancel);
+    stepScope.removeEventListener("abort", abortOnTurnCancel);
   };
 
   return {
@@ -183,7 +188,7 @@ export function createStreamingToolCoordinator(
         Promise.allSettled(handles.values()),
         STREAMING_TOOL_CANCEL_DRAIN_TIMEOUT_MS,
       );
-      state.turnAbortSignal.removeEventListener("abort", abortOnTurnCancel);
+      stepScope.removeEventListener("abort", abortOnTurnCancel);
     },
 
     async drain(toolCalls: readonly ModelToolCall[]) {
@@ -194,7 +199,7 @@ export function createStreamingToolCoordinator(
         const result = await handle;
         if (result) results.push(result);
       }
-      state.turnAbortSignal.removeEventListener("abort", abortOnTurnCancel);
+      stepScope.removeEventListener("abort", abortOnTurnCancel);
       return results;
     },
 
@@ -257,7 +262,7 @@ export function createStreamingToolCoordinator(
     async settleForModelFallback(assistantCreatedAt: number) {
       if (acceptedToolCalls.size === 0) {
         abortController.abort();
-        state.turnAbortSignal.removeEventListener("abort", abortOnTurnCancel);
+        stepScope.removeEventListener("abort", abortOnTurnCancel);
         return false;
       }
       const settlement = await prepareAcceptedToolSettlement();

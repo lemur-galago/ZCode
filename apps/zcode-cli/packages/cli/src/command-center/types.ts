@@ -4,6 +4,7 @@ import type {
   TuiReadAccountQuota,
   TuiSendInput,
   TuiSendInputResult,
+  TuiSendQueuedNowResult,
   TuiSubmitPrompt,
   TuiSubmitPromptResult,
 } from "@zcode/tui";
@@ -282,6 +283,9 @@ export type CommandCenterApp = {
     },
   ): Promise<CommandCenterExpertWorkflowResult>;
   sendInput?(input: TuiPromptInput, options?: TuiSendInputOptions): Promise<TuiSendInputResult>;
+  // Local patch (terminal-steer-send-now): the button of the queue panel; the
+  // runtime cuts the step in flight short and delivers the waiting input.
+  interruptActiveStepForSteer?(): Promise<TuiSendQueuedNowResult>;
   setModel?(
     modelId: string | ModelSelection,
   ):

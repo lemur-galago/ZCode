@@ -33,6 +33,8 @@ export type {
   TuiSetModeResult,
   TuiSendInput,
   TuiSendInputResult,
+  TuiSendQueuedNow,
+  TuiSendQueuedNowResult,
   TuiSlashCommandSuggestion,
   TuiSubmitPrompt,
   TuiSubmitPromptResult,

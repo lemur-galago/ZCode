@@ -245,6 +245,17 @@ export type TuiSendInput = (
     onEvent?: (event: SessionEvent) => void | Promise<void>;
   },
 ) => Promise<TuiSendInputResult>;
+// Local patch (terminal-steer-send-now): the "send now" button of the queue
+// panel. The runtime cuts the step in flight short and delivers the waiting
+// input into the same turn; a request with nothing to deliver is rejected.
+export type TuiSendQueuedNowResult =
+  | { kind: "interrupting" }
+  | {
+      kind: "rejected";
+      reason: "no_active_turn" | "turn_not_steerable" | "no_pending_input";
+    };
+
+export type TuiSendQueuedNow = () => Promise<TuiSendQueuedNowResult>;
 
 export type TuiRecallPreviousInput = (
   skip?: number,
@@ -377,6 +388,9 @@ export type TuiOptions = {
   readClipboardImage?: TuiReadClipboardImage;
   recallPreviousInput?: TuiRecallPreviousInput;
   sendInput?: TuiSendInput;
+  // Local patch (terminal-steer-send-now): the "send now" button of the queue
+  // panel; without it the panel draws no button.
+  sendQueuedNow?: TuiSendQueuedNow;
   setMode?: TuiSetMode;
   effortOptions?: readonly TuiEffortOption[];
   modelOptions?: readonly TuiModelOption[];

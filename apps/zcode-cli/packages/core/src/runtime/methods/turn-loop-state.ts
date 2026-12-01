@@ -162,6 +162,8 @@ export interface RegularTurnLoopState {
   toolDisallowlist?: readonly string[];
   traceId: TraceId;
   turnAbortSignal: AbortSignal;
+  /** Local patch (terminal-steer-send-now): the abort scope of the current step; see turn-step-interrupt.ts. */
+  stepAbortSignal?: AbortSignal;
   turnId: TurnId;
   turnMachine: TurnMachineImpl;
   /** 当前 Turn 捕获的 provider-visible output style；不表示显式 subagent model override。 */

@@ -440,6 +440,16 @@ export function createTuiSubmitPrompt(
     );
   };
 
+  // Local patch (terminal-steer-send-now): the queue panel's button. The
+  // runtime cuts the step in flight short and delivers the waiting input.
+  submitPrompt.sendQueuedNow = async () => {
+    const activeApp = await getApp();
+    if (!activeApp.interruptActiveStepForSteer) {
+      return { kind: "rejected" as const, reason: "no_active_turn" as const };
+    }
+    return activeApp.interruptActiveStepForSteer();
+  };
+
   attachTuiAppQueries(submitPrompt, getApp, {
     additionalWorkingDirectories: () => [...addedWorkingDirectories],
   });

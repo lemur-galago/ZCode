@@ -134,6 +134,7 @@ export const runTuiCommand = async (
         stdout: ctx.stdout,
         recallPreviousInput: promptHandler.recallPreviousInput,
         sendInput: promptHandler.sendInput,
+        sendQueuedNow: promptHandler.sendQueuedNow,
         setMode: promptHandler.setMode,
         submitPrompt: promptHandler,
         subscribeSessionEvents: promptHandler.subscribeSessionEvents,
