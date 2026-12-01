@@ -2183,12 +2183,15 @@ describe("background task per-tool provider lookup", () => {
       scriptPath: "/tmp/.zcode/workflow-drafts/audit.dwf.ts",
     });
 
+    // Local patch (windows-path-tests): path.relative keeps the native separator,
+    // so the workspace-relative script path reads with backslashes on Windows.
+    const script = join(".zcode", "workflow-drafts", "audit.dwf.ts");
     expect(text).toContain(
-      'The run\'s script is at .zcode/workflow-drafts/audit.dwf.ts. Edit that file in place, then call AmendWorkflow (run_id="dwfrun-1", path=".zcode/workflow-drafts/audit.dwf.ts")',
+      `The run's script is at ${script}. Edit that file in place, then call AmendWorkflow (run_id="dwfrun-1", path="${script}")`,
     );
     expect(text).not.toContain("Fix the script and submit it with AmendWorkflow");
     // 路径只进指引，不进 XML 块：用户面一概不显示它（spec 的「What the user sees」）。
-    expect(text.indexOf(".zcode/workflow-drafts")).toBeGreaterThan(
+    expect(text.indexOf(script)).toBeGreaterThan(
       text.indexOf("</task-notification>"),
     );
   });
@@ -2212,8 +2215,9 @@ describe("background task per-tool provider lookup", () => {
       scriptPath: "/tmp/.zcode/workflow-drafts/audit.dwf.ts",
     });
 
+    // Local patch (windows-path-tests): see the errored guidance above.
     expect(text).toContain(
-      "Its script is at .zcode/workflow-drafts/audit.dwf.ts: edit that file and pass `path`.",
+      "Its script is at " + join(".zcode", "workflow-drafts", "audit.dwf.ts") + ": edit that file and pass `path`.",
     );
   });
 

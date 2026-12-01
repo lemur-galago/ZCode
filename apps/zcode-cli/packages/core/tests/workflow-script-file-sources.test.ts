@@ -566,7 +566,9 @@ describe("AmendWorkflow — file sources", () => {
       ).toEqual(["kept.dwf.ts"]);
       const output = outcome.result.output as CreateWorkflowOutput;
       expect(output.response).toContain("started unchanged in the background");
-      expect(output.response).toContain(`${WORKFLOW_DRAFTS_DIR}/kept.dwf.ts`);
+      // Local patch (windows-path-tests): the described path keeps the native
+      // separator, like the sibling expectations in this file already do.
+      expect(output.response).toContain(join(WORKFLOW_DRAFTS_DIR, "kept.dwf.ts"));
     });
 
     it("writes a fresh draft when the predecessor's file has been edited since", async () => {

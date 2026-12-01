@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   SessionEventType,
@@ -113,6 +114,9 @@ describe("plan mode tools", () => {
         };
       },
     };
+    // Local patch (windows-path-tests): the plan file is written under the workspace root
+    // with the host path API, so the fixture names a native root.
+    const workspaceRoot = resolve("/workspace/project");
     const fileSystemPort = new MemoryFileSystem({});
 
     const result = await createPlanModeExecutor({
@@ -124,6 +128,8 @@ describe("plan mode tools", () => {
       sessionModePort,
       traceContext,
       turnId,
+      workingDirectory: workspaceRoot,
+      workspaceRoot,
     }).execute(
       {
         id: toolCallId,
@@ -145,7 +151,7 @@ describe("plan mode tools", () => {
     expect(result.modelContent).toContain("User has approved your plan");
     expect(result.modelContent).toContain("## Approved Plan");
     expect(
-      fileSystemPort.files["/workspace/project/.zcode/plans/plan-sess_exit-plan-mode.md"],
+      fileSystemPort.files[join(workspaceRoot, ".zcode", "plans", "plan-sess_exit-plan-mode.md")],
     ).toBe("\n  1. Update the service boundary\n2. Add tests\n\n");
     expect(mode).toBe("build");
     expect(prePlanMode).toBeUndefined();

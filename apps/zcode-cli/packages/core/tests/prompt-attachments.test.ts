@@ -1,3 +1,4 @@
+import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   createFileSystemError,
@@ -54,7 +55,10 @@ describe("prompt attachment provider content order", () => {
   });
 
   it("reads and snapshots a local PDF with a bounded binary read", async () => {
-    const path = "/tmp/project/report.pdf";
+    // Local patch (windows-path-tests): the relative attachment path is resolved against
+    // the working directory with the native path API, so the fixture uses native paths.
+    const workingDirectory = resolve("/tmp/project");
+    const path = join(workingDirectory, "report.pdf");
     const pdfBytes = Buffer.from("%PDF-1.7\\nbody");
     const readBinaryFile = vi.fn(async () => ({
       path,
@@ -85,7 +89,7 @@ describe("prompt attachment provider content order", () => {
       fileSystemPort,
       sessionId: createSessionId("prompt-local-pdf"),
       traceContext: { traceId: "trace_local_pdf" },
-      workingDirectory: "/tmp/project",
+      workingDirectory,
     });
 
     expect(readBinaryFile).toHaveBeenCalledWith(
@@ -1410,7 +1414,10 @@ describe("prompt attachment provider content order", () => {
   });
 
   it("resolves pasted temporary text files as local references without reading contents", async () => {
-    const path = "/Users/test/.zcode/tmp/paste-attachments/2026-06-30/pasted-text.txt";
+    // Local patch (windows-path-tests): the attachment is resolved against the working
+    // directory with the native path API, so the fixture uses native paths.
+    const home = resolve("/Users/test");
+    const path = join(home, ".zcode/tmp/paste-attachments/2026-06-30/pasted-text.txt");
     const fileSystemPort = {
       async stat(request) {
         expect(request.path).toBe(path);
@@ -1453,7 +1460,7 @@ describe("prompt attachment provider content order", () => {
       {
         fileSystemPort,
         traceContext: { traceId: "trace_paste_attachment" },
-        workingDirectory: "/Users/test/project",
+        workingDirectory: join(home, "project"),
       },
     );
 

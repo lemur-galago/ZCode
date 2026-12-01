@@ -1,3 +1,6 @@
+// Local patch (windows-path-tests): the docs root is derived from import.meta.url
+// as a native path.
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 import { jsToolEntry, disposeNodeReplSession } from "../src/tool/handlers/node-repl.js";
 import type { ToolExecutionContext } from "../src/tool/types.js";
@@ -56,7 +59,11 @@ describe("node_repl browser injection", () => {
     );
     const c = {
       ...ctx("bs-docs", port),
-      browserDocumentationRoot: new URL("../../browser-use-plugin/docs", import.meta.url).pathname,
+      // Local patch (windows-path-tests): a file URL's pathname is not a native
+      // path on Windows (it keeps a leading slash before the drive letter).
+      browserDocumentationRoot: fileURLToPath(
+        new URL("../../browser-use-plugin/docs", import.meta.url),
+      ),
     };
     const out = (await jsToolEntry.handler(
       {

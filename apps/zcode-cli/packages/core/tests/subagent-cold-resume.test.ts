@@ -286,6 +286,13 @@ describe("SendMessage after a cold resume", () => {
     const [agentId] = Object.keys(
       (first as unknown as { runtimeTaskRegistry: { all(): object } }).runtimeTaskRegistry.all(),
     );
+    // Local patch (windows-path-tests): the Explore child runs in the background
+    // and settles after the parent turn; closing the runtime while its final
+    // metadata write is still in flight corrupts metadata.json, so wait for the
+    // child to settle before the first runtime is closed.
+    await (
+      first as unknown as { subagentPort: { waitForTask(id: string): Promise<unknown> } }
+    ).subagentPort.waitForTask(agentId);
     await first.close();
 
     const resumedChildMessages: string[] = [];

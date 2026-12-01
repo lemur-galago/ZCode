@@ -33,3 +33,8 @@ apps/zcode-cli/packages/visualize-plugin/skills/visualize/assets/vendor/** -text
 apps/zcode-cli/packages/design-plugin/skills/design/design-resources/** -text -whitespace linguist-vendored=true
 apps/zcode-cli/packages/design-plugin/hooks/design-rules text eol=lf
 apps/zcode-cli/packages/design-plugin/hooks/run-hook.cmd text eol=lf
+
+# Local patch (windows-path-tests): the prompt fixtures of the core tests are
+# compared with the prompts the code builds; a CRLF checkout makes every such
+# comparison fail on Windows, so they stay LF.
+apps/zcode-cli/packages/core/tests/fixtures/** text eol=lf

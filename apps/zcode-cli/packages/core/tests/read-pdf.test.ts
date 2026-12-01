@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
   CoreErrorType,
@@ -16,7 +17,10 @@ import { readHandler, readToolEntry } from "../src/tool/handlers/read.js";
 import type { ToolExecutionContext } from "../src/tool/types.js";
 import { createTestRuntimeModel } from "./test-runtime-model.js";
 
-const PDF_PATH = "/tmp/report.pdf";
+// Local patch (windows-path-tests): on Windows a rooted path without a drive letter is
+// only root-relative, and the Read tool normalizes it to backslashes without resolving the
+// drive; a resolved path is the same string on every platform.
+const PDF_PATH = resolve("/tmp/report.pdf");
 
 describe("Read PDF handling", () => {
   it("returns the page summary followed by ordered prepared page images", async () => {

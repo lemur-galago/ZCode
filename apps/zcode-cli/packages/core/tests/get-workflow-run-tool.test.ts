@@ -1,3 +1,6 @@
+// Local patch (windows-path-tests): the workspace-relative script path keeps the
+// native separator, so the expectation is built with node:path.
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   GET_WORKFLOW_RUN_TOOL_NAME,
@@ -248,7 +251,9 @@ describe("GetWorkflowRun handler — running snapshot", () => {
     };
     const output = await call("dwfrun-running", stubDetailPort({ "dwfrun-running": detail }));
 
-    expect(output.scriptPath).toBe(".zcode/workflow-drafts/audit.dwf.ts");
+    // Local patch (windows-path-tests): path.relative keeps the native separator,
+    // so the workspace-relative form reads with backslashes on Windows.
+    expect(output.scriptPath).toBe(join(".zcode", "workflow-drafts", "audit.dwf.ts"));
   });
 
   it("keeps a script file outside the working directory absolute", async () => {

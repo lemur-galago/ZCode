@@ -1,3 +1,5 @@
+import { join, resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 import { createSessionId, createTraceId } from "@zcode/contracts";
 
@@ -69,7 +71,10 @@ describe("Memory file metadata", () => {
   });
 
   it("adds a missing origin session through the Edit write boundary", async () => {
-    const filePath = `${MEMORY_ROOT}/edited-memory.md`;
+    // Local patch (windows-path-tests): the Edit handler resolves the path with
+    // the native path module, so the fixture root must be absolute on Windows.
+    const memoryRoot = resolve(MEMORY_ROOT);
+    const filePath = join(memoryRoot, "edited-memory.md");
     const original = [
       "---",
       "name: edited-memory",
@@ -85,7 +90,7 @@ describe("Memory file metadata", () => {
     const context: ToolExecutionContext = {
       abortSignal: new AbortController().signal,
       fileSystemPort,
-      memoryRoot: MEMORY_ROOT,
+      memoryRoot,
       sessionId,
       toolCallId: "edit-memory-origin",
       traceId: createTraceId(),

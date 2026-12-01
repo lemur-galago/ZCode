@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import {
   CoreErrorType,
   READ_MAX_FILE_SIZE_BYTES,
@@ -1066,7 +1066,9 @@ function createMemoryFileSystem(
       };
     },
     async listDirectory(request) {
-      const prefix = `${request.path.replace(/\/+$/u, "")}/`;
+      // Local patch (windows-path-tests): the fixture paths are native paths, so the
+      // directory prefix has to end with the native separator.
+      const prefix = `${request.path.replace(/[/\\]+$/u, "")}${sep}`;
       const entries = Array.from(files.keys())
         .filter((path) => path.startsWith(prefix))
         .map((path) => ({

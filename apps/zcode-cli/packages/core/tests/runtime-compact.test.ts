@@ -1,4 +1,7 @@
 import { createMockMcpPort } from "./mcp-runtime-fixture.js";
+// Local patch (windows-path-tests): the runtime resolves and joins paths with
+// the native path API; the workspaces below are resolved and their files joined.
+import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createTestModelSelection } from "./test-model-selection.js";
 import { createTestModelFormatProperties } from "./test-runtime-model.js";
@@ -1859,17 +1862,17 @@ describe("AgentRuntime manual compact", () => {
 
   it("re-reads recent files from disk after compact and keeps them in the live read state", async () => {
     const sessionId = createSessionId("runtime-compact-read-state-reminder");
-    const workspace = "/tmp/zcode-runtime-compact-read-state";
+    const workspace = resolve("/tmp/zcode-runtime-compact-read-state");
     const requests: Array<Array<{ role: string; content: string }>> = [];
     let normalResponseCount = 0;
     const files = {
-      current: `${workspace}/src/current.ts`,
-      range: `${workspace}/src/range.ts`,
-      large: `${workspace}/src/large.ts`,
-      written: `${workspace}/src/written.ts`,
-      unreadable: `${workspace}/src/unreadable.ts`,
-      bashBackfill: `${workspace}/src/bash-backfill.ts`,
-      instructions: `${workspace}/AGENTS.md`,
+      current: join(workspace, "src/current.ts"),
+      range: join(workspace, "src/range.ts"),
+      large: join(workspace, "src/large.ts"),
+      written: join(workspace, "src/written.ts"),
+      unreadable: join(workspace, "src/unreadable.ts"),
+      bashBackfill: join(workspace, "src/bash-backfill.ts"),
+      instructions: join(workspace, "AGENTS.md"),
       plan: resolveApprovedPlanFilePath({ sessionId, workspaceRoot: workspace }),
       memory: "/Users/dev/.codex/memories/private-note.md",
     };
@@ -2073,11 +2076,11 @@ describe("AgentRuntime manual compact", () => {
 
   it("skips files denied by read rules and reads ask-rule files without prompting", async () => {
     const sessionId = createSessionId("runtime-compact-read-state-permission");
-    const workspace = "/tmp/zcode-runtime-compact-read-state-permission";
+    const workspace = resolve("/tmp/zcode-runtime-compact-read-state-permission");
     const store = createRecordingSessionStore();
     const eventStore = createTestSessionEventStore();
-    const denied = `${workspace}/src/denied.ts`;
-    const asked = `${workspace}/src/asked.ts`;
+    const denied = join(workspace, "src/denied.ts");
+    const asked = join(workspace, "src/asked.ts");
     const fileSystemPort = new MemoryFileSystem({
       [denied]: "export const denied = 'secret';\n",
       [asked]: "export const asked = 'visible';\n",
@@ -2157,9 +2160,9 @@ describe("AgentRuntime manual compact", () => {
 
   it("cancels compact when a restore read is aborted and keeps the read state", async () => {
     const sessionId = createSessionId("runtime-compact-read-state-abort");
-    const workspace = "/tmp/zcode-runtime-compact-read-state-abort";
+    const workspace = resolve("/tmp/zcode-runtime-compact-read-state-abort");
     const store = createRecordingSessionStore();
-    const file = `${workspace}/src/current.ts`;
+    const file = join(workspace, "src/current.ts");
     const controller = new AbortController();
     class AbortingFileSystem extends MemoryFileSystem {
       override async readTextFileRange(
@@ -2261,13 +2264,14 @@ describe("AgentRuntime manual compact", () => {
         },
       };
 
-      const filePath = "/tmp/zcode-runtime-compact-read-state-resume/src/current.ts";
+      const workspace = resolve("/tmp/zcode-runtime-compact-read-state-resume");
+      const filePath = join(workspace, "src/current.ts");
       const fileSystemPort = new MemoryFileSystem({ [filePath]: "export const persisted = 42;\n" });
       const runtime = createTestAgentRuntime(
         sessionId,
         {
           systemPrompt: "You are a compact persisted read-state reminder test agent.",
-          workingDirectory: "/tmp/zcode-runtime-compact-read-state-resume",
+          workingDirectory: workspace,
         },
         {
           eventStore: createTestSessionEventStore(),
@@ -2334,7 +2338,7 @@ describe("AgentRuntime manual compact", () => {
         .join("\n");
 
       expect(postResumeContext).toContain(
-        `Called the Read tool with the following input: {"file_path":"${filePath}"}`,
+        `Called the Read tool with the following input: {"file_path":"${JSON.stringify(filePath).slice(1, -1)}"}`,
       );
       expect(postResumeContext).toContain("1\texport const persisted = 42;");
       expect(postResumeContext).not.toContain("Recent file read before compact");
@@ -2483,12 +2487,13 @@ describe("AgentRuntime manual compact", () => {
 
   it("persists approved plan file reference after compact so resume keeps the full plan", async () => {
     const sessionId = createSessionId("runtime-compact-plan-file-reference");
+    const workspace = resolve("/workspace/project");
     const eventStore = createTestSessionEventStore();
     const store = createRecordingSessionStore();
     const requests: Array<{ messages: Array<{ content: unknown; role: string }> }> = [];
     const planMarker = "E2E_PLAN_FILE_COMPACT_CONTINUITY_MARKER";
     const fileSystemPort = new MemoryFileSystem({
-      "/workspace/project/.zcode/plans/plan-sess_runtime-compact-plan-file-reference.md": `1. Preserve ${planMarker}\n2. Continue after compact`,
+      [join(workspace, ".zcode/plans/plan-sess_runtime-compact-plan-file-reference.md")]: `1. Preserve ${planMarker}\n2. Continue after compact`,
     });
     const modelImplementation = {
       async generateText(request: {
@@ -2517,7 +2522,7 @@ describe("AgentRuntime manual compact", () => {
       sessionId,
       {
         systemPrompt: "You are a compact plan-file reference test agent.",
-        workingDirectory: "/workspace/project",
+        workingDirectory: workspace,
       },
       {
         eventStore,
@@ -3765,13 +3770,14 @@ describe("AgentRuntime manual compact", () => {
     const store = createRecordingSessionStore({
       failTextPartContaining: secondReminderMarker,
     });
-    const firstFile = "/tmp/zcode-runtime-compact-reminder-persist-fail/src/first.ts";
-    const secondFile = "/tmp/zcode-runtime-compact-reminder-persist-fail/src/second.ts";
+    const workspace = resolve("/tmp/zcode-runtime-compact-reminder-persist-fail");
+    const firstFile = join(workspace, "src/first.ts");
+    const secondFile = join(workspace, "src/second.ts");
     const runtime = createTestAgentRuntime(
       sessionId,
       {
         systemPrompt: "You are a compact reminder persistence failure test agent.",
-        workingDirectory: "/tmp/zcode-runtime-compact-reminder-persist-fail",
+        workingDirectory: workspace,
       },
       {
         eventStore,
@@ -5248,12 +5254,13 @@ describe("AgentRuntime manual compact", () => {
       },
     };
 
-    const readFilePath = "/tmp/zcode-reactive-compact-resume-tail/src/current.ts";
+    const workspace = resolve("/tmp/zcode-reactive-compact-resume-tail");
+    const readFilePath = join(workspace, "src/current.ts");
     const runtime = createTestAgentRuntime(
       sessionId,
       {
         systemPrompt: "You are a reactive compact resume-tail test agent.",
-        workingDirectory: "/tmp/zcode-reactive-compact-resume-tail",
+        workingDirectory: workspace,
       },
       {
         eventStore: createTestSessionEventStore(),
@@ -5289,7 +5296,7 @@ describe("AgentRuntime manual compact", () => {
       indexOrder(postCompactContext ?? "", [
         "Reactive resume summary",
         "normal response 2",
-        `Called the Read tool with the following input: {"file_path":"${readFilePath}"}`,
+        `Called the Read tool with the following input: {"file_path":"${JSON.stringify(readFilePath).slice(1, -1)}"}`,
         "trigger reactive resume overflow",
       ]),
     ).toBe(true);
@@ -5323,7 +5330,7 @@ describe("AgentRuntime manual compact", () => {
       indexOrder(postResumeContext ?? "", [
         "Reactive resume summary",
         "normal response 2",
-        `Called the Read tool with the following input: {"file_path":"${readFilePath}"}`,
+        `Called the Read tool with the following input: {"file_path":"${JSON.stringify(readFilePath).slice(1, -1)}"}`,
         "trigger reactive resume overflow",
         "continue after reactive compact resume",
       ]),

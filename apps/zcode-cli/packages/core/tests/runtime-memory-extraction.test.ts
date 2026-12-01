@@ -33,9 +33,12 @@ import {
   type TestModelExecutionObservation,
 } from "./test-runtime-model.js";
 import type { RuntimeModelFactory } from "../src/runtime/types.js";
+// Local patch (windows-path-tests): the tools resolve and join paths with the
+// native path API; a native root and joined files give the same strings.
+import { join, resolve } from "node:path";
 
 const CLI_STORAGE_ROOT = "/storage/cli";
-const WORKSPACE_PATH = "/workspace/project";
+const WORKSPACE_PATH = resolve("/workspace/project");
 const EXTRACTION_PROMPT_MARKER = "memory extraction subagent";
 const TEST_MODEL_REF = createTestModelSelection("test/memory-extraction");
 
@@ -569,7 +572,7 @@ describe("AgentRuntime background Memory extraction", () => {
       cliStorageRoot: CLI_STORAGE_ROOT,
       workspacePath: WORKSPACE_PATH,
     });
-    const memoryPath = `${memoryRoot}/fact.md`;
+    const memoryPath = join(memoryRoot, "fact.md");
     const fileSystemPort = new MemoryFileSystem({ [memoryPath]: "old fact" });
     const toolRegistry = createToolRegistry();
     let extractionTurn = 0;
@@ -623,7 +626,7 @@ describe("AgentRuntime background Memory extraction", () => {
   ])(
     "delivers the Read partial-view notice to the next Extraction request ($label)",
     async ({ midConversationSystem, noticeRole }) => {
-      const longPath = `${WORKSPACE_PATH}/long-notes.md`;
+      const longPath = join(WORKSPACE_PATH, "long-notes.md");
       const fileSystemPort = new MemoryFileSystem({
         [longPath]: Array.from(
           { length: 1_800 },
@@ -676,7 +679,7 @@ describe("AgentRuntime background Memory extraction", () => {
       cliStorageRoot: CLI_STORAGE_ROOT,
       workspacePath: WORKSPACE_PATH,
     });
-    const memoryPath = `${memoryRoot}/fact.md`;
+    const memoryPath = join(memoryRoot, "fact.md");
     const fileSystemPort = new MemoryFileSystem({ [memoryPath]: "first" });
     let extractionTurn = 0;
     let followupRequestText = "";

@@ -1,6 +1,6 @@
 import { mkdtemp, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -113,7 +113,13 @@ describe("Dream consolidation lock", () => {
 });
 
 describe("Dream touched paths", () => {
-  const root = "/storage/memory";
+  // Local patch (windows-path-tests): the code canonicalizes with the native
+  // path module, so the fixture root is resolved; the shell command keeps
+  // forward slashes.
+  const root = resolve("/storage/memory");
+  const factPath = join(root, "fact.md");
+  const oldPath = join(root, "old.md");
+  const shellPath = (filePath: string) => filePath.split(sep).join("/");
 
   it("records canonical allowed Write/Edit and narrow rm targets in first-seen order", () => {
     const paths = new Set<string>();
@@ -122,7 +128,7 @@ describe("Dream touched paths", () => {
       toolCall: {
         id: "write",
         name: "Write",
-        input: { file_path: `${root}/fact.md` },
+        input: { file_path: factPath },
       },
       workingDirectory: "/workspace",
       workspaceRoot: "/workspace",
@@ -132,13 +138,13 @@ describe("Dream touched paths", () => {
       toolCall: {
         id: "remove",
         name: "Bash",
-        input: { command: `rm -f ${root}/old.md ${root}/fact.md` },
+        input: { command: `rm -f ${shellPath(oldPath)} ${shellPath(factPath)}` },
       },
       workingDirectory: "/workspace",
       workspaceRoot: "/workspace",
     });
 
-    expect([...paths]).toEqual([`${root}/fact.md`, `${root}/old.md`]);
+    expect([...paths]).toEqual([factPath, oldPath]);
   });
 });
 

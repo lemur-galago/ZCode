@@ -260,7 +260,10 @@ describe("CMD read-only Bash policy", () => {
       mkdirSync(bin);
       writeFileSync(join(bin, "findstr.bat"), "calc\r\n");
       const link = join(outside, "linked-bin");
-      symlinkSync(bin, link, "dir");
+      // Local patch (windows-path-tests): a directory symlink needs a privilege
+      // on Windows (EPERM without Developer Mode); a junction is the same kind
+      // of link for realpath and needs none. Other platforms ignore the type.
+      symlinkSync(bin, link, "junction");
       usePath(link);
       expect(capabilityFor("findstr a b", CMD_SELECTION)).toMatchObject({ readOnly: false });
     });

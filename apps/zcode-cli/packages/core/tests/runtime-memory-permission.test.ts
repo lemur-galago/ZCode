@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+// Local patch (windows-path-tests): the memory root is a native path; a file is joined onto it.
+import { join } from "node:path";
 import { createSessionId, SessionEventType, type PermissionBrokerRequest } from "@zcode/contracts";
 import { createInMemoryHookRunner } from "../src/hooks/index.js";
 import { resolveProjectMemoryRoot } from "../src/memory/project-root.js";
@@ -90,11 +92,14 @@ describe("project Memory foreground permission", () => {
     const fileSystemPort = new MemoryFileSystem({});
     const workspaceIdentity = "project-boundary";
     const sessionId = createSessionId("memory-permission-write-boundary");
-    const target = `${resolveProjectMemoryRoot({
-      cliStorageRoot: "/storage",
-      workspaceIdentity,
-      workspacePath: "/workspace",
-    })}/runtime-boundary.md`;
+    const target = join(
+      resolveProjectMemoryRoot({
+        cliStorageRoot: "/storage",
+        workspaceIdentity,
+        workspacePath: "/workspace",
+      }),
+      "runtime-boundary.md",
+    );
     const requestedContent = [
       "---",
       "name: runtime-boundary",
@@ -391,10 +396,13 @@ describe("project Memory foreground permission", () => {
       const sessionId = createSessionId(sessionName);
       const eventStore = createTestSessionEventStore();
       const fileSystemPort = new MemoryFileSystem({});
-      const target = `${resolveProjectMemoryRoot({
-        cliStorageRoot: "/storage",
-        workspacePath: "/workspace",
-      })}/${targetSuffix}`;
+      const target = join(
+        resolveProjectMemoryRoot({
+          cliStorageRoot: "/storage",
+          workspacePath: "/workspace",
+        }),
+        targetSuffix,
+      );
       let brokerCallCount = 0;
       let brokerAnswerCount = 0;
       let hookCallCount = 0;

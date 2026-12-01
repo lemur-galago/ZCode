@@ -1027,7 +1027,9 @@ describe("CreateWorkflow tool", () => {
     const forward: Edge[] = [];
     const loops: Edge[] = [];
     const exits = new Set<string>();
-    for (const line of mmd.split("\n")) {
+    // Local patch (windows-path-tests): the checked-out fixture may have CRLF
+    // line endings; the line regex is anchored with `$`, so strip either EOL.
+    for (const line of mmd.split(/\r?\n/)) {
       const match = /^\s*(\S+) -->(?:\|"([^"]*)"\|)? (\S+)$/.exec(line);
       if (match === null) continue;
       const [, rawFrom, labels, rawTo] = match;
