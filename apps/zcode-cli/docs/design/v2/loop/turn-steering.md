@@ -304,29 +304,29 @@ sendText(startNow) / sendQueuedNow
 - 等待审批的子代理同样转后台：审批请求属于 child 的工具调用，不随父轮结束关闭；V4 投影里这条审批在旧轮和新轮结束后都仍待处理，用户批准或拒绝后子代理继续。
 - 已存历史不变；只影响之后的抢占。
 
-#### 终端队列按行立即送达（2026-12-01）
+#### Terminal queue: deliver a row now (2026-12-01)
 
-终端（TUI）队列面板的每一行排队输入自带 `[ Send now ]`。点某一行的按钮，只把**这一条**输入立即送进当前 turn；其余排队输入（包括排在它前面的）留在队列原位，照旧等下一个合法边界按 FIFO 取出。它与上面的「运行中立即发送」是两种语义：这里不停止 turn、不开新 turn、不写中断标记，被截断的 step 已到达的文字保留为完成的 step。
+Every row of the queue panel of the terminal (TUI) carries its own `[ Send now ]`. Clicking the button of a row sends **that one** input into the current turn at once; the other queued inputs (the ones queued before it included) stay in their places in the queue and, as before, wait for the next legal boundary to be taken out in FIFO order. It and the "send now while running" above are two different semantics: nothing here stops the turn, opens a new turn or writes an interrupt marker, and the text that a cut step had already delivered stays as a completed step.
 
 ```text
-点击第 k 行 [ Send now ]
-  -> interruptActiveStepForSteer({ pendingInputId })        目标记在 active turn 上（一次性）
-       -> 有在途 step：截断它（model request 或 tool batch）
-       -> 没有在途 step：只武装，下一次请求前取出
-  -> 截断后的 drain 只取目标这一条 -> turn_steer_drained(pendingInputIds: [目标])
-  -> 同一 turn 的下一次请求带上它；队列里其余输入不动
-  -> 之后的边界 drain 恢复为一次取出全部已等待的 guide
+click [ Send now ] on row k
+  -> interruptActiveStepForSteer({ pendingInputId })        the target is noted on the active turn (once)
+       -> a step in flight: cut it (the model request or the tool batch)
+       -> no step in flight: armed only, taken out before the next request
+  -> the drain after the cut takes the target only -> turn_steer_drained(pendingInputIds: [target])
+  -> the next request of the same turn carries it; the other inputs of the queue do not move
+  -> the drains at the later boundaries go back to taking every waiting guide at once
 ```
 
-- 目标必须是当前 turn 的 inline guide，且此刻可以取出（未被 `sendQueuedNow` 预留、不是 goal / compact）；否则拒绝 `no_pending_input`，队列和在途 step 都不变。turn 不存在或不可 steer 的拒绝同前。
-- 目标是一次性的：被取出或已不存在即清除，不会让之后的边界 drain 也只取一条。
-- 顺序因此可以不是 FIFO：被点名的输入先于更早排队的输入进入历史；剩下的输入之间保持原顺序。
-- 事件与日志：`turn.steer.send_now`（info）带 `pendingInputId` 与 `target`（`active_step` / `next_request`）；`turn_steer_drained` 仍一次一条，`pendingInputIds` 只有目标。
-- 面板只给它画出的那几行排队输入画按钮，行里放不下时不画；Enter 照旧排队。
+- The target must be an inline guide of the current turn and must be takable at that moment (not reserved by `sendQueuedNow`, not a goal / compact guide); otherwise it is refused with `no_pending_input`, and neither the queue nor the step in flight changes. A missing turn, or one that cannot be steered, is refused as before.
+- The target is used once: it is cleared once taken or once it no longer exists, so the drains at the later boundaries do not also take one input only.
+- The order therefore need not be FIFO: the named input enters the history before inputs queued earlier than it; the remaining inputs keep their order among themselves.
+- Events and logs: `turn.steer.send_now` (info) carries `pendingInputId` and `target` (`active_step` / `next_request`); `turn_steer_drained` still comes one input at a time, with `pendingInputIds` holding the target only.
+- The panel draws the button only for the queued inputs it draws, and none when the row cannot fit it; Enter keeps queueing as before.
 
-验收：排队 A、B 后点名 B——截断后的请求只带 B；下一次请求带 A；`turn_steer_drained` 依次为 `[B]`、`[A]`；全程一个 `turn_started`、一个 `turn_complete(success)`，没有中断标记。
+Acceptance: queue A and B, then name B: the request after the cut carries B only; the next request carries A; `turn_steer_drained` comes as `[B]`, then `[A]`; throughout there is one `turn_started` and one `turn_complete(success)`, and no interrupt marker.
 
-原因（2026-12-01）：首版按钮整个面板只有一个，`interruptActiveStepForSteer()` 不带 id，截断后的 drain 把全部已等待的 guide 一并取出；用户点名第二条时第一条也跟着送达。修复：id 从面板的行经 `sendQueuedNow(pendingInputId)` 贯穿到 runtime，`drainPendingInput` 增加 `onlyPendingInputId`，只有截断后的那次 drain 带它。
+Reason (2026-12-01): the first version had one button for the whole panel, `interruptActiveStepForSteer()` took no id, and the drain after the cut took every waiting guide at once; when the user named the second input, the first was delivered along with it. Fix: the id runs from the row of the panel through `sendQueuedNow(pendingInputId)` down to the runtime, `drainPendingInput` gained `onlyPendingInputId`, and only the drain after the cut carries it.
 
 ### 文案合同
 
