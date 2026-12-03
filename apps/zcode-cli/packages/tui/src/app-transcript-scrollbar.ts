@@ -34,6 +34,34 @@ export type ScrollThumbColors = { background: () => ColorInput; thumb: () => Col
  */
 export function trackTranscriptScroller(box: ScrollBoxRenderable | null): void {
   trackScrollThumb(box, { background: () => palette.background, thumb: () => palette.muted });
+  scrollOncePerArrowClick(box);
+}
+
+/**
+ * Local patch (transcript-arrows): a click on an arrow of the transcript's
+ * scroll bar scrolls by half a viewport once. The stock arrow goes on scrolling
+ * while the button is held, and stops only when the button comes up over that
+ * same arrow. An arrow is one cell: when the pointer drifts off it before the
+ * release, the release goes to another element and the repeat runs for as long
+ * as the scroll box lives. The transcript was then pulled back to its end every
+ * 200 ms, whatever the wheel did.
+ */
+function scrollOncePerArrowClick(box: ScrollBoxRenderable | null): void {
+  if (!box || box.isDestroyed) return;
+  const { endArrow, startArrow } = box.verticalScrollBar;
+  for (const [arrow, direction] of [
+    [startArrow, -1],
+    [endArrow, 1],
+  ] as const) {
+    arrow.onMouseDown = (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      box.verticalScrollBar.scrollBy(0.5 * direction, "viewport");
+    };
+    arrow.onMouseUp = (event) => {
+      event.stopPropagation();
+    };
+  }
 }
 
 /**
