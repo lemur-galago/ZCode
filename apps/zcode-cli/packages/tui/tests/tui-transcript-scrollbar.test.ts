@@ -189,6 +189,35 @@ test("the arrows scroll by half a viewport", async () => {
   }
 });
 
+test("the arrows do not repeat their scroll, wherever the release of the button lands", async () => {
+  // The stock arrow goes on scrolling while the button is held, and stops
+  // when the button comes up over it. An arrow is one cell: a release that
+  // lands next to it, where the pointer drifted to, left that repeat running
+  // for good, and the transcript was pulled back to its end every 200 ms,
+  // whatever the wheel did.
+  const screen = await showTranscript({ messages: messages(8) });
+  try {
+    // Pressed on the arrow below, released four cells to its left.
+    await screen.pressAside(BOX_ROWS - 1);
+    // Longer than the half second after which the stock repeat begins.
+    await pause(800);
+    await screen.wheel(-10);
+    assert.equal(screen.scrollTop(), 2);
+    await pause(1200);
+    assert.equal(screen.scrollTop(), 2);
+
+    // The arrow above: nothing pulls the transcript to its start either.
+    await screen.pressAside(0);
+    await pause(800);
+    await screen.wheel(10);
+    assert.equal(screen.scrollTop(), 10);
+    await pause(1200);
+    assert.equal(screen.scrollTop(), 10);
+  } finally {
+    await screen.close();
+  }
+});
+
 test("the layout facts the thumb relies on", async () => {
   const screen = await showTranscript({ messages: messages(6) });
   try {
@@ -232,6 +261,7 @@ async function showTranscript(options: { messages: Message[] }): Promise<{
   columnRows: (character: string, from?: number, to?: number) => number[];
   drag: (fromRow: number, toRow: number) => Promise<void>;
   hasSelection: () => boolean;
+  pressAside: (row: number) => Promise<void>;
   repaint: () => Promise<void>;
   scrollSize: () => number;
   scrollTop: () => number;
@@ -325,6 +355,23 @@ async function showTranscript(options: { messages: Message[] }): Promise<{
       await paint();
     },
     hasSelection: () => Boolean(view?.renderer.hasSelection),
+    // The button goes down on the arrow of a row and comes up to the left of
+    // the column, as under a pointer that drifted off the arrow.
+    pressAside: async (row) => {
+      await act(async () => {
+        await view?.mockMouse.pressDown(COLUMN, row);
+        await settle();
+      });
+      await act(async () => {
+        await view?.mockMouse.moveTo(COLUMN - 4, row);
+        await settle();
+      });
+      await act(async () => {
+        await view?.mockMouse.release(COLUMN - 4, row);
+        await settle();
+      });
+      await paint();
+    },
     repaint: paint,
     scrollSize: () => scrollerOf().scrollHeight,
     scrollTop: () => scrollerOf().scrollTop,
@@ -359,6 +406,9 @@ async function showTranscript(options: { messages: Message[] }): Promise<{
 }
 
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+/** Real time for the timers of a scroll box: nothing renders in it. */
+const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 function messages(count: number): Message[] {
   return Array.from({ length: count }, (_, index) => ({
