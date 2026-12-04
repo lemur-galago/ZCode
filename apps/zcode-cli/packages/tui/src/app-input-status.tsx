@@ -31,21 +31,25 @@ const ACTIVE_STATUS_CONTEXT_SPACER_WIDTH = 1;
 // row's right-aligned group "model · effort  context badge".
 const STATUS_MODEL_EFFORT_SEPARATOR = " · ";
 const STATUS_RIGHT_GROUP_GAP = "  ";
-// Local patch (status-compact-button): clickable compact trigger glyph, the
-// last segment of the row - right after the context badge (user asked for it
-// at the far right). The sign is plain text of one cell on purpose, not an
-// emoji: a wide glyph takes two cells and its second cell is only a
-// continuation of the first, and the terminal of an IDE (IDEA 2026.3: pseudo
-// console, then its own emulator) keeps such a pair under special rules.
-// With the emoji "missing glyph" boxes showed up around it at the right edge
-// of the row and in the column above it (2026-12-04). The leading space keeps
-// the target two cells wide, the width the emoji had, with the sign itself in
-// the last cell under the edge of the frame; the budget uses the explicit
-// width below. The glyph sits one cell after the badge - the room its
-// trailing space took before the move - so the row keeps its width; after any
-// other segment the usual gap separates it.
-const STATUS_COMPACT_GLYPH = " ↺";
-const STATUS_COMPACT_GLYPH_WIDTH = 2;
+// Local patch (status-compact-button): clickable compact trigger, the last
+// segment of the row - right after the context badge (user asked for it at
+// the far right). The trigger is plain text on purpose, not an emoji: a wide
+// glyph takes two cells and its second cell is only a continuation of the
+// first, and the terminal of an IDE (IDEA 2026.3: pseudo console, then its
+// own emulator) keeps such a pair under special rules. With the emoji
+// "missing glyph" boxes showed up around it at the right edge of the row and
+// in the column above it (2026-12-04).
+// Local patch (status-compact-confirm): the trigger is a caption, not the
+// sign of one cell the emoji gave way to. The sign read as "refresh", and at
+// one cell it was easy to miss. The caption is plain text as well, so nothing
+// of the wide glyph comes back. It sits one cell after the badge - the room
+// the trailing space of the badge took before - so the row keeps its shape;
+// after any other segment the usual gap separates it. Both captions take the
+// same cells, so the row does not move while the button is armed (see
+// useStatusCompactConfirm).
+export const STATUS_COMPACT_LABEL = "CMPCT";
+export const STATUS_COMPACT_CONFIRM_LABEL = "CNFRM";
+const STATUS_COMPACT_WIDTH = 5;
 const STATUS_COMPACT_BADGE_GAP = " ";
 // Local patch (process-memory-indicator): the session's memory usage segment
 // ("ram <working set> · commit <commit size>") and the transient notice a click
@@ -103,6 +107,10 @@ type InputActiveStatusOptions = {
   onStatusModelMouseDown?: StatusMouseHandler;
   onStatusEffortMouseDown?: StatusMouseHandler;
   onStatusCompactMouseDown?: StatusMouseHandler;
+  // Local patch (status-compact-confirm): whether the compact button is the
+  // armed one. It only matters with a click handler: then the caption asks to
+  // confirm instead of naming the command.
+  statusCompactArmed?: boolean;
   onStatusMemoryMouseDown?: StatusMouseHandler;
   onStatusQuotaMouseDown?: StatusMouseHandler;
 };
@@ -131,6 +139,7 @@ export function InputActiveStatus({
   onStatusModelMouseDown,
   onStatusEffortMouseDown,
   onStatusCompactMouseDown,
+  statusCompactArmed,
   onStatusMemoryMouseDown,
   onStatusQuotaMouseDown,
 }: {
@@ -148,6 +157,8 @@ export function InputActiveStatus({
   onStatusModelMouseDown?: StatusMouseHandler;
   onStatusEffortMouseDown?: StatusMouseHandler;
   onStatusCompactMouseDown?: StatusMouseHandler;
+  // Local patch (status-compact-confirm).
+  statusCompactArmed?: boolean;
   onStatusMemoryMouseDown?: StatusMouseHandler;
   onStatusQuotaMouseDown?: StatusMouseHandler;
 }): React.ReactElement {
@@ -163,6 +174,7 @@ export function InputActiveStatus({
       onStatusModelMouseDown,
       onStatusEffortMouseDown,
       onStatusCompactMouseDown,
+      statusCompactArmed,
       onStatusMemoryMouseDown,
       onStatusQuotaMouseDown,
     });
@@ -179,6 +191,7 @@ export function InputActiveStatus({
     onStatusModelMouseDown,
     onStatusEffortMouseDown,
     onStatusCompactMouseDown,
+    statusCompactArmed,
     onStatusMemoryMouseDown,
     onStatusQuotaMouseDown,
   });
@@ -196,6 +209,7 @@ function InputActiveStatusContent({
   onStatusModelMouseDown,
   onStatusEffortMouseDown,
   onStatusCompactMouseDown,
+  statusCompactArmed,
   onStatusMemoryMouseDown,
   onStatusQuotaMouseDown,
 }: {
@@ -211,6 +225,8 @@ function InputActiveStatusContent({
   onStatusModelMouseDown?: StatusMouseHandler;
   onStatusEffortMouseDown?: StatusMouseHandler;
   onStatusCompactMouseDown?: StatusMouseHandler;
+  // Local patch (status-compact-confirm).
+  statusCompactArmed?: boolean;
   onStatusMemoryMouseDown?: StatusMouseHandler;
   onStatusQuotaMouseDown?: StatusMouseHandler;
 }): React.ReactElement {
@@ -225,6 +241,7 @@ function InputActiveStatusContent({
     onStatusModelMouseDown,
     onStatusEffortMouseDown,
     onStatusCompactMouseDown,
+    statusCompactArmed,
     onStatusMemoryMouseDown,
     onStatusQuotaMouseDown,
   });
@@ -404,10 +421,10 @@ export function inputActiveStatusRow(
     rightGroup?.badge
       ? h("text", { style: { fg: palette.muted, flexShrink: 0 } }, rightGroup.badge)
       : null,
-    // Local patch (status-compact-button): clickable compact glyph, the last
-    // segment of the row, right after the context badge; a two-cell target
-    // for the same /compact command the composer submits — the badge itself
-    // stays a plain indicator.
+    // Local patch (status-compact-button): the compact button, the last
+    // segment of the row, right after the context badge; the target of a
+    // click for the same /compact command the composer submits — the badge
+    // itself stays a plain indicator.
     rightGroup?.compact &&
     (rightGroup.badge || rightGroup.quota?.length || rightGroup.model || rightGroup.effort)
       ? h(
@@ -422,9 +439,14 @@ export function inputActiveStatusRow(
           {
             onMouseDown: (event: { preventDefault: () => void; stopPropagation: () => void }) =>
               triggerStatusMouseHandler(event, options.onStatusCompactMouseDown),
-            style: { fg: palette.accent, flexShrink: 0 },
+            // Local patch (status-compact-confirm): armed, the caption is a
+            // block of the color of danger that asks to confirm, as the button
+            // of the queue panel is.
+            style: options.statusCompactArmed
+              ? { bg: palette.danger, fg: palette.panel, flexShrink: 0 }
+              : { fg: palette.accent, flexShrink: 0 },
           },
-          STATUS_COMPACT_GLYPH,
+          options.statusCompactArmed ? STATUS_COMPACT_CONFIRM_LABEL : STATUS_COMPACT_LABEL,
         )
       : null,
   );
@@ -720,9 +742,10 @@ function statusRightGroupParts(options: InputActiveStatusOptions): StatusRightGr
   const model = modelParts.model;
   return {
     badge: inputContextUsageBadge(options.contextUsage),
-    // Local patch (status-compact-button): the compact glyph only renders when
-    // a click handler is wired, so plain callers keep the old badge-only row.
-    compact: options.onStatusCompactMouseDown ? STATUS_COMPACT_GLYPH : undefined,
+    // Local patch (status-compact-button): the compact button only renders
+    // when a click handler is wired, so plain callers keep the old badge-only
+    // row.
+    compact: options.onStatusCompactMouseDown ? STATUS_COMPACT_LABEL : undefined,
     effort: (options.thoughtLevel ?? "").trim() || undefined,
     // Local patch (process-memory-indicator).
     memory: options.processMemory ? processMemoryStatusLabel(options.processMemory) : undefined,
@@ -752,10 +775,10 @@ function fitStatusRightGroup(
     remaining -= displayWidth(badge);
   }
 
-  // Local patch (status-compact-button): the glyph closes the row, so the
+  // Local patch (status-compact-button): the button closes the row, so the
   // gap it keeps after the badge is part of its width.
   let compact = parts.compact;
-  const compactWidth = STATUS_COMPACT_GLYPH_WIDTH + (badge ? displayWidth(STATUS_COMPACT_BADGE_GAP) : 0);
+  const compactWidth = STATUS_COMPACT_WIDTH + (badge ? displayWidth(STATUS_COMPACT_BADGE_GAP) : 0);
   if (compact && compactWidth > remaining) compact = undefined;
   if (compact) remaining -= compactWidth;
 
