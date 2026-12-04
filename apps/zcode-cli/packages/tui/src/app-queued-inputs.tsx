@@ -42,6 +42,16 @@ const QUEUED_INPUT_MIN_CONTENT_WIDTH = 12;
 // purpose: no key can trigger it by accident, and the plain Enter keeps
 // queueing as before.
 export const QUEUED_SEND_NOW_LABEL = "[ Send now ]";
+// Local patch (terminal-queue-delete): the delete button of a row, next to its
+// Send now. It removes the queued input of the row, and it takes two clicks:
+// the first turns the label into a block that asks to confirm (the state is
+// the one of useQueuedInputDelete), the second removes. A mouse-only control,
+// like Send now.
+export const QUEUED_DELETE_LABEL = "[ Delete ]";
+export const QUEUED_DELETE_CONFIRM_LABEL = "[ Confirm ]";
+// The cells between the two buttons. They take no click: a click meant for the
+// edge of one button must not land on the other.
+const QUEUED_DELETE_BUTTON_GAP = 4;
 
 // Local patch (terminal-queue-fold): the panel drew its first inputs and named
 // the rest behind a "+ N more queued" row that was plain text, so the button of
@@ -71,6 +81,9 @@ export function QueuedInputPanel({
   listMaxRows,
   onToggleExpansion,
   onSendQueuedNow,
+  onDeleteQueued,
+  onQueuedDeleteClick,
+  queuedDeleteArmedId,
 }: {
   contentWidth?: number;
   copy?: TuiCopy;
@@ -83,6 +96,12 @@ export function QueuedInputPanel({
   onToggleExpansion?: () => void;
   // Local patch (terminal-steer-send-now): without the handler no row draws a button.
   onSendQueuedNow?: QueuedSendNowHandler;
+  // Local patch (terminal-queue-delete): without the operation no row draws
+  // the delete button. The click on it goes to the confirming state of the
+  // view (useQueuedInputDelete), which names the input whose button is armed.
+  onDeleteQueued?: QueuedSendNowHandler;
+  onQueuedDeleteClick?: QueuedSendNowHandler;
+  queuedDeleteArmedId?: string;
 }): React.ReactElement | null {
   if (inputs.length === 0) return null;
 
@@ -91,6 +110,10 @@ export function QueuedInputPanel({
   const hiddenCount = Math.max(0, inputs.length - QUEUED_INPUT_VISIBLE_COUNT);
   const rowContentWidth = normalizeQueuedInputContentWidth(contentWidth);
   const sendNow = onSendQueuedNow !== undefined && queuedSendNowFits(rowContentWidth);
+  // Local patch (terminal-queue-delete): the delete button sits on the row of
+  // Send now: it needs that button, and room on the row for the both of them.
+  const deleteButton =
+    sendNow && onDeleteQueued !== undefined && queuedDeleteFits(rowContentWidth);
   const listRows = queuedInputListRows(inputs.length, expanded, listMaxRows, sendNow);
   // Local patch (terminal-queue-fold): folded, the first inputs are the rows
   // of the panel as before; revealed, they lie in the window.
@@ -104,6 +127,11 @@ export function QueuedInputPanel({
       input,
       key: input.id,
       onSendNow: onSendQueuedNow && sendNow ? () => onSendQueuedNow(input.id) : undefined,
+      // Local patch (terminal-queue-delete): the delete button of this row and
+      // whether it is the armed one.
+      onDeleteClick:
+        deleteButton && onQueuedDeleteClick ? () => onQueuedDeleteClick(input.id) : undefined,
+      deleteArmed: deleteButton && queuedDeleteArmedId === input.id,
       position: index + 1,
     });
     // Local patch (terminal-steer-send-now): the line between this input and
@@ -379,6 +407,17 @@ function queuedSendNowFits(rowContentWidth: number): boolean {
   return rowContentWidth - QUEUED_INPUT_INDEX_WIDTH >= QUEUED_SEND_NOW_LABEL.length;
 }
 
+// Local patch (terminal-queue-delete): whether a row is wide enough for the
+// delete button after Send now, in the longer of its two labels. A narrower
+// row draws Send now alone.
+function queuedDeleteFits(rowContentWidth: number): boolean {
+  const label = Math.max(QUEUED_DELETE_LABEL.length, QUEUED_DELETE_CONFIRM_LABEL.length);
+  return (
+    rowContentWidth - QUEUED_INPUT_INDEX_WIDTH >=
+    QUEUED_SEND_NOW_LABEL.length + QUEUED_DELETE_BUTTON_GAP + label
+  );
+}
+
 // queued-input-collapse: queued rows have a fixed height of one line, so a
 // multi-line queued message would wrap and paint over the rows below.
 // Collapse every line break into a separator before width truncation.
@@ -388,12 +427,19 @@ function collapseQueuedInputText(text: string): string {
 
 function QueuedInputRow({
   contentWidth,
+  deleteArmed,
   input,
+  onDeleteClick,
   onSendNow,
   position,
 }: {
   contentWidth: number;
+  // Local patch (terminal-queue-delete): whether the delete button of this row
+  // is the armed one.
+  deleteArmed: boolean;
   input: QueuedInput;
+  // Local patch (terminal-queue-delete): the click target of the delete button; absent when the row draws none.
+  onDeleteClick?: () => void;
   // Local patch (terminal-steer-send-now): the click target of this row's button; absent when the row draws none.
   onSendNow?: () => void;
   position: number;
@@ -447,6 +493,9 @@ function QueuedInputRow({
   // width of the row. The bracketed label is the click target. The handler
   // stops the event, as the segments of the status row do, so that the press
   // does not move the focus or start a selection.
+  // Local patch (terminal-queue-delete): the delete button follows Send now at
+  // a distance of cells that take no click. Its label is red; while it is the
+  // armed one, the label is a block of that color that asks to confirm.
   return h(
     "box",
     {
@@ -480,6 +529,33 @@ function QueuedInputRow({
         },
         QUEUED_SEND_NOW_LABEL,
       ),
+      ...(onDeleteClick
+        ? [
+            h(
+              "text",
+              {
+                key: "delete-gap",
+                style: { flexShrink: 0, width: QUEUED_DELETE_BUTTON_GAP },
+              },
+              " ".repeat(QUEUED_DELETE_BUTTON_GAP),
+            ),
+            h(
+              "text",
+              {
+                key: "delete",
+                onMouseDown: (event: { preventDefault: () => void; stopPropagation: () => void }) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  onDeleteClick();
+                },
+                style: deleteArmed
+                  ? { bg: palette.danger, fg: palette.panel, flexShrink: 0 }
+                  : { fg: palette.danger, flexShrink: 0 },
+              },
+              deleteArmed ? QUEUED_DELETE_CONFIRM_LABEL : QUEUED_DELETE_LABEL,
+            ),
+          ]
+        : []),
     ),
   );
 }

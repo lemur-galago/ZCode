@@ -454,6 +454,21 @@ export function createTuiSubmitPrompt(
     return activeApp.interruptActiveStepForSteer({ pendingInputId });
   };
 
+  // Local patch (terminal-queue-delete): the delete button of a row of the
+  // queue panel, after its confirming click. The runtime drops the queued
+  // input that row named; the event of the removal takes the row off the
+  // panel. An input that is not waiting any more - gone, or being delivered -
+  // is refused, and nothing changes.
+  submitPrompt.removeQueued = async (pendingInputId) => {
+    const activeApp = await getApp();
+    if (!activeApp.removeQueueItem) {
+      return { kind: "rejected" as const, reason: "not_queued" as const };
+    }
+    return (await activeApp.removeQueueItem(pendingInputId))
+      ? { kind: "removed" as const }
+      : { kind: "rejected" as const, reason: "not_queued" as const };
+  };
+
   attachTuiAppQueries(submitPrompt, getApp, {
     additionalWorkingDirectories: () => [...addedWorkingDirectories],
   });

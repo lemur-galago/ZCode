@@ -13,6 +13,8 @@ import type {
   TuiSessionMetadata,
   TuiSubmitPrompt,
   TuiSubscribeSessionEvents,
+  // Local patch (terminal-queue-delete).
+  TuiRemoveQueued,
 } from "@zcode/tui";
 import type { ZCodeAppOptions } from "@zcode/bootstrap";
 import type { CliModeState, CliPermissionMode, CliRuntimeMode } from "./cli-types.js";
@@ -32,6 +34,9 @@ export type TuiPromptHandler = TuiSubmitPrompt & {
   recallPreviousInput?: TuiRecallPreviousInput;
   sendInput?: TuiSendInput;
   sendQueuedNow?: TuiSendQueuedNow;
+  // Local patch (terminal-queue-delete): the delete button of a row of the
+  // queue panel; the runtime drops that queued input.
+  removeQueued?: TuiRemoveQueued;
   setMode?: TuiSetMode;
   subscribeSessionEvents?: TuiSubscribeSessionEvents;
 };

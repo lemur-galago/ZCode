@@ -138,6 +138,8 @@ export const runTuiCommand = async (
         recallPreviousInput: promptHandler.recallPreviousInput,
         sendInput: promptHandler.sendInput,
         sendQueuedNow: promptHandler.sendQueuedNow,
+        // Local patch (terminal-queue-delete).
+        removeQueued: promptHandler.removeQueued,
         setMode: promptHandler.setMode,
         submitPrompt: promptHandler,
         subscribeSessionEvents: promptHandler.subscribeSessionEvents,
