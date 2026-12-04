@@ -39,6 +39,13 @@ export type TimelineMessage = {
   status: "started" | "retrying" | "skipped" | "completed" | "failed" | "interrupted";
   trigger?: string;
   type: "context_compaction";
+  // Local patch (compact-progress): when the operation began and ended, and
+  // the size of the context before and after it. The row draws the seconds
+  // it runs and its result from them.
+  endedAt?: number;
+  postCompactTokenCount?: number;
+  preCompactTokenCount?: number;
+  startedAt?: number;
 };
 
 export type TuiTextFormat = "markdown" | "plain";

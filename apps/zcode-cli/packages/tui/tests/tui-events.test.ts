@@ -398,6 +398,143 @@ test("renders compact turn errors on the timeline instead of system transcript e
   assert.equal(state.messages[0]?.timeline?.reason, "No summary produced.");
 });
 
+// Local patch (compact-progress): the row of a compaction keeps the moments
+// the operation began and ended and the size of the context on each side of
+// it, and draws its seconds and its result from them.
+test("a compact row keeps the moments and the sizes of the context the events bring", () => {
+  const state = createSessionEventState();
+
+  state.apply(
+    sessionEvent(SessionEventType.CompactStarted, {
+      messageId: "msg-compact-facts",
+      operationId: "cmp-facts",
+      preCompactTokenCount: 399_270,
+      startedAt: 1_796_400_408_704,
+      status: "started",
+      trigger: "manual",
+    }),
+  );
+  state.apply(
+    sessionEvent(SessionEventType.CompactCompleted, {
+      endedAt: 1_796_400_500_063,
+      messageId: "msg-compact-facts",
+      operationId: "cmp-facts",
+      postCompactTokenCount: 389_088,
+      preCompactTokenCount: 399_270,
+      startedAt: 1_796_400_408_704,
+      status: "completed",
+      trigger: "manual",
+      truePostCompactTokenCount: 18_418,
+    }),
+  );
+
+  const timeline = state.messages[0]?.timeline;
+  assert.equal(timeline?.status, "completed");
+  assert.equal(timeline?.startedAt, 1_796_400_408_704);
+  assert.equal(timeline?.endedAt, 1_796_400_500_063);
+  assert.equal(timeline?.preCompactTokenCount, 399_270);
+  // The size after is the one the context is estimated at, not the size of
+  // the request which wrote the summary.
+  assert.equal(timeline?.postCompactTokenCount, 18_418);
+});
+
+test("the size of the summary request stands in when the context was not estimated", () => {
+  const state = createSessionEventState();
+
+  state.apply(
+    sessionEvent(SessionEventType.CompactCompleted, {
+      messageId: "msg-compact-legacy",
+      operationId: "cmp-legacy",
+      postCompactTokenCount: 21_000,
+      preCompactTokenCount: 200_000,
+      status: "completed",
+      trigger: "manual",
+    }),
+  );
+
+  const timeline = state.messages[0]?.timeline;
+  assert.equal(timeline?.preCompactTokenCount, 200_000);
+  assert.equal(timeline?.postCompactTokenCount, 21_000);
+});
+
+test("the click starts the clock of the row, and the event of the server keeps it", async () => {
+  const state = createSessionEventState();
+  const options: TuiOptions = {
+    noColor: true,
+    stderr: process.stderr,
+    stdin: process.stdin,
+    stdout: process.stdout,
+    submitPrompt: async () => ({ response: "" }),
+  };
+
+  const before = Date.now();
+  await submitIdleTurn({
+    applyResult: () => {},
+    applySessionEvent: state.apply,
+    draftAttachments: [],
+    options,
+    setBusy: () => {},
+    setDraftAttachments: () => {},
+    setDraftValue: () => {},
+    setLastError: () => {},
+    setLiveModelText: () => {},
+    setMessages: state.setMessages,
+    setSelection: () => {},
+    setSlashSelection: () => {},
+    setStatus: () => {},
+    setStatusDetails: () => {},
+    text: "/compact",
+    turnRef: { current: undefined },
+  });
+
+  const click = state.messages[0]?.timeline?.startedAt;
+  assert.ok(click !== undefined && click >= before && click <= Date.now());
+
+  // The operation of the server begins a little after the click: the row is
+  // the same one, and its count does not start over.
+  state.apply(
+    sessionEvent(SessionEventType.CompactStarted, {
+      messageId: "msg-compact-click",
+      operationId: "cmp-click",
+      startedAt: click + 400,
+      status: "started",
+      trigger: "manual",
+    }),
+  );
+  assert.equal(state.messages.length, 1);
+  assert.equal(state.messages[0]?.timeline?.operationId, "cmp-click");
+  assert.equal(state.messages[0]?.timeline?.startedAt, click);
+});
+
+test("a row which fails stops its clock at the failure", () => {
+  const state = createSessionEventState();
+  const startedAt = Date.now() - 3_000;
+
+  state.apply(
+    sessionEvent(SessionEventType.CompactStarted, {
+      messageId: "msg-compact-clock",
+      operationId: "cmp-clock",
+      startedAt,
+      status: "started",
+      trigger: "manual",
+    }),
+  );
+  state.apply(
+    sessionEvent(SessionEventType.TurnError, {
+      error: {
+        message: "No summary produced.",
+        type: "compact_failed",
+      },
+      turnPhase: "compact",
+    }),
+  );
+
+  const timeline = state.messages[0]?.timeline;
+  assert.equal(timeline?.status, "failed");
+  assert.equal(timeline?.startedAt, startedAt);
+  assert.ok(timeline?.endedAt !== undefined && timeline.endedAt >= startedAt);
+});
+
 test("submitting compact slash command creates timeline row without a user row", async () => {
   const state = createSessionEventState();
   const options: TuiOptions = {
