@@ -17,7 +17,9 @@ test("image clipboard reader uses the ZCode storage root for native temp files",
     runCommand: async (_file, args) => {
       const scriptLine = args.find((arg) => arg.includes("clipboard.png")) ?? "";
       const match = scriptLine.match(/POSIX file "([^"]+)"/);
-      const imagePath = match?.[1];
+      // Local patch (windows-cli-tests): the script carries the path as an AppleScript string, in
+      // which a backslash is doubled; the path of the file has single ones.
+      const imagePath = match?.[1]?.replaceAll("\\\\", "\\");
       if (!imagePath) {
         return { exitCode: 1, stdout: Buffer.alloc(0) };
       }

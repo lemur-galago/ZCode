@@ -67,7 +67,9 @@ test("parses upload arguments with defaults and overrides", () => {
     ),
     {
       destinationRoot: "/mnt/shared/zcode/deps",
-      distDir: "/tmp/zcode-upload/dist-out",
+      // Local patch (windows-cli-tests): the parser resolves against its working directory with
+      // the rules of the host, so the expectation does the same.
+      distDir: resolve(cwd, "dist-out"),
       force: true,
       help: false,
       smbUrl: "smb://example/shared",
