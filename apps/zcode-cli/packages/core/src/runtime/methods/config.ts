@@ -64,13 +64,13 @@ export function updateConfig(
     if (previous.planEnabled !== next.planEnabled)
       this.needsPlanModeExitReminder = !next.planEnabled;
   }
-    // Local patch (adddir-command): /adddir swaps the live additional-directory
-    // list. No rebuild is needed — baselineCurrentEnvironment reads this field
-    // per turn and buildEnvironmentAnnouncement emits an "added directories"
-    // update when the set changes.
-    if (patch.additionalDirectories !== undefined) {
-      this.config.additionalDirectories = patch.additionalDirectories;
-    }
+  // Local patch (adddir-command): /adddir swaps the live additional-directory
+  // list. No rebuild is needed — baselineCurrentEnvironment reads this field
+  // per turn and buildEnvironmentAnnouncement emits an "added directories"
+  // update when the set changes.
+  if (patch.additionalDirectories !== undefined) {
+    this.config.additionalDirectories = patch.additionalDirectories;
+  }
   if ("outputStyle" in patch) {
     this.config.outputStyle = patch.outputStyle;
     if (!this.activeTurn) {
