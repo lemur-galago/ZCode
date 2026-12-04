@@ -64,10 +64,10 @@ describe("official plugin runtime manifest", () => {
     await writeOfficialPluginRuntimeManifest(input);
     const contents = await readFile(manifestPath, "utf8");
     const manifest = JSON.parse(contents);
-    expect(manifest.mcpServers.pdf.args.slice(-2)).toEqual([
-      join(root, "dist/server.mjs"),
-      "--flag",
-    ]);
+    // Local patch (windows-workspace-tests): the product substitutes the plugin root into the
+    // argument template of the manifest; the separators after the root stay those of the
+    // template, so the expectation repeats the substitution instead of joining.
+    expect(manifest.mcpServers.pdf.args.slice(-2)).toEqual([`${root}/dist/server.mjs`, "--flag"]);
     expect(manifest.mcpServers.pdf.env.ELECTRON_RUN_AS_NODE).toBe("1");
     expect(manifest.mcpServers.search).toEqual(remote);
     await writeOfficialPluginRuntimeManifest(input);

@@ -56,8 +56,10 @@ describe("Poppler PDF adapter", () => {
       },
       timeoutMs: 120_000,
     });
+    // Local patch (windows-workspace-tests): the directory is a host path, so the prefix of the
+    // expected pattern is joined with the separator of the host.
     expect(dirname((requests[1]!.command as { args: string[] }).args.at(-1)!)).toMatch(
-      new RegExp(`^${escapeRegExp(tempRoot)}/zcode-read-pdf-`, "u"),
+      new RegExp(`^${escapeRegExp(join(tempRoot, "zcode-read-pdf-"))}`, "u"),
     );
     expect(basename((requests[1]!.command as { args: string[] }).args.at(-1)!)).toBe("page");
   });

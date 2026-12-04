@@ -20,7 +20,10 @@ vi.mock("node:os", async (importOriginal) => {
   return { ...actual, homedir: () => FAKE_HOME };
 });
 
-import { createConfig } from "@zcode/adapters/config";
+// Local patch (windows-workspace-tests): a workspace is keyed in the private file by its
+// comparison key, which the product builds with the rules of the host (lower-case and with
+// forward slashes on Windows); the expectations ask the product for that key.
+import { createConfig, normalizePluginConfigPathForComparison } from "@zcode/adapters/config";
 import type { Logger } from "@zcode/contracts";
 import { zcodePluginsListResultSchema } from "@zcode/shared";
 import { resolveStartupPlugins } from "../src/app/startup-marks.js";
@@ -85,7 +88,7 @@ describe("plugin sensitive option storage", () => {
         options: { region: "saved-region" },
       });
       expect((await readJson(fixture.secretsPath)).workspaces).toEqual({
-        [fixture.root]: { [PLUGIN_ID]: { region: "saved-region" } },
+        [normalizePluginConfigPathForComparison(fixture.root)]: { [PLUGIN_ID]: { region: "saved-region" } },
       });
       expect(JSON.parse(await readFile(configPath, "utf8")).plugins.options[PLUGIN_ID]).toEqual({});
       const after = await resolveZCodePlugins(fixture.userOptions());
@@ -221,8 +224,10 @@ describe("plugin sensitive option storage", () => {
       });
 
       expect((await readJson(fixture.secretsPath)).workspaces).toEqual({
-        [repositoryRoot]: { [PLUGIN_ID]: { token: "outer-secret" } },
-        [nestedRoot]: { [PLUGIN_ID]: { token: "inner-secret" } },
+        [normalizePluginConfigPathForComparison(repositoryRoot)]: {
+          [PLUGIN_ID]: { token: "outer-secret" },
+        },
+        [normalizePluginConfigPathForComparison(nestedRoot)]: { [PLUGIN_ID]: { token: "inner-secret" } },
       });
       for (const workspaceRoot of [repositoryRoot, nestedRoot]) {
         const workspaceConfig = await readFile(
@@ -249,7 +254,9 @@ describe("plugin sensitive option storage", () => {
       const fallback = await resolveZCodePlugins(fixture.userOptions(nestedRoot));
       expect(authorizationHeader(fallback.mcpServers[API_SERVER])).toBe("Bearer outer-secret");
       expect((await readJson(fixture.secretsPath)).workspaces).toEqual({
-        [repositoryRoot]: { [PLUGIN_ID]: { token: "outer-secret" } },
+        [normalizePluginConfigPathForComparison(repositoryRoot)]: {
+          [PLUGIN_ID]: { token: "outer-secret" },
+        },
       });
     });
   });
@@ -316,7 +323,9 @@ describe("plugin sensitive option storage", () => {
         scope: "workspace",
       });
       expect((await readJson(fixture.secretsPath)).workspaces).toEqual({
-        [fixture.root]: { [PLUGIN_ID]: { token: "workspace-secret" } },
+        [normalizePluginConfigPathForComparison(fixture.root)]: {
+          [PLUGIN_ID]: { token: "workspace-secret" },
+        },
       });
       await resetZCodePluginConfig({ ...fixture.userOptions(), pluginId: PLUGIN_ID });
       expect((await readJson(fixture.secretsPath)).user).toEqual({});

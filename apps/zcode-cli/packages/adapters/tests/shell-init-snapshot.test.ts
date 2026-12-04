@@ -1,7 +1,8 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { windowsPathToGitBashPath } from "@zcode/contracts";
 import {
   ShellInitSnapshotManager,
   buildShellInitSnapshotCreationScript,
@@ -19,24 +20,26 @@ describe("shell init snapshot", () => {
   });
 
   it("detects rc file path from shell kind", () => {
+    // Local patch (windows-workspace-tests): the product joins with the host path API, so a POSIX
+    // home in the fixture yields a native path on a Windows host.
     expect(
       detectShellInitConfigPath({
         env: { HOME: "/home/user" },
         shellPath: "/bin/zsh",
       }),
-    ).toBe("/home/user/.zshrc");
+    ).toBe(join("/home/user", ".zshrc"));
     expect(
       detectShellInitConfigPath({
         env: { HOME: "/home/user" },
         shellPath: "/bin/bash",
       }),
-    ).toBe("/home/user/.bashrc");
+    ).toBe(join("/home/user", ".bashrc"));
     expect(
       detectShellInitConfigPath({
         env: { HOME: "/home/user" },
         shellPath: "/bin/sh",
       }),
-    ).toBe("/home/user/.profile");
+    ).toBe(join("/home/user", ".profile"));
   });
 
   it("detects Git Bash rc file path from USERPROFILE when HOME is unavailable", () => {
@@ -133,8 +136,11 @@ describe("shell init snapshot", () => {
       if (!first) throw new Error("expected ready snapshot");
       expect(second).toEqual(first);
       expect(execFile).toHaveBeenCalledTimes(1);
-      expect(first.path).toMatch(/\/shell-snapshots\/snapshot-bash-\d+-[a-z0-9]{6}\.sh$/u);
-      expect(first.path).not.toContain("/session/");
+      // Local patch (windows-workspace-tests): the snapshot path is a host path; its directory and
+      // its file name are what the names promise, and they are checked one by one.
+      expect(dirname(first.path)).toBe(join(rootDir, "shell-snapshots"));
+      expect(basename(first.path)).toMatch(/^snapshot-bash-\d+-[a-z0-9]{6}\.sh$/u);
+      expect(first.path).not.toMatch(/[/\\]session[/\\]/u);
 
       const cleanup = await manager.cleanup();
       expect(cleanup).toEqual({ deleted: 1, errors: 0 });
@@ -229,8 +235,10 @@ describe("shell init snapshot", () => {
       }
       expect(execFile).toHaveBeenCalledTimes(2);
       expect(bash.path).not.toBe(zsh.path);
-      expect(bash.path).toMatch(/\/shell-snapshots\/snapshot-bash-\d+-[a-z0-9]{6}\.sh$/u);
-      expect(zsh.path).toMatch(/\/shell-snapshots\/snapshot-zsh-\d+-[a-z0-9]{6}\.sh$/u);
+      expect(dirname(bash.path)).toBe(join(rootDir, "shell-snapshots"));
+      expect(basename(bash.path)).toMatch(/^snapshot-bash-\d+-[a-z0-9]{6}\.sh$/u);
+      expect(dirname(zsh.path)).toBe(join(rootDir, "shell-snapshots"));
+      expect(basename(zsh.path)).toMatch(/^snapshot-zsh-\d+-[a-z0-9]{6}\.sh$/u);
       expect(await readFile(bash.path, "utf8")).toBe("# bash\n");
       expect(await readFile(zsh.path, "utf8")).toBe("# zsh\n");
 
@@ -354,7 +362,13 @@ describe("shell init snapshot", () => {
 
   it("uses host paths in creation scripts and Git Bash paths when sourcing snapshots", async () => {
     const rootDir = await mkdtemp(join(tmpdir(), "zcode-shell-init-snapshot-"));
-    const windowsLikeRoot = join(rootDir, "C:\\Users\\me\\ZCode");
+    // Local patch (windows-workspace-tests): a directory named after an absolute Windows path is how
+    // a POSIX host emulates one; it cannot exist on Windows itself, where the root is the ordinary
+    // temporary directory. The assertions hold for any root.
+    const windowsLikeRoot =
+      process.platform === "win32" ? rootDir : join(rootDir, "C:\\Users\\me\\ZCode");
+    const gitBashLikeRoot =
+      process.platform === "win32" ? windowsPathToGitBashPath(rootDir) : "C:/Users/me/ZCode";
     let creationSnapshotPath = "";
     const execFile = vi.fn(async (_file: string, args: string[]) => {
       if (args[0] === "-lc") return { stdout: "/usr/bin:/bin\n", stderr: "" };
@@ -363,7 +377,7 @@ describe("shell init snapshot", () => {
       const match = script.match(/SNAPSHOT_FILE='([^']+)'/u);
       if (!match) throw new Error("missing snapshot path");
       creationSnapshotPath = match[1];
-      expect(creationSnapshotPath).toContain("C:\\Users\\me\\ZCode");
+      expect(creationSnapshotPath).toContain(windowsLikeRoot);
       await mkdir(dirname(creationSnapshotPath), { recursive: true });
       await writeFile(creationSnapshotPath, "alias ll='ls -l git-bash'\n");
       return { stdout: "", stderr: "" };
@@ -380,9 +394,9 @@ describe("shell init snapshot", () => {
 
       expect(result).toBeDefined();
       if (!result) throw new Error("expected ready snapshot");
-      expect(result.path).toContain("C:\\Users\\me\\ZCode");
+      expect(result.path).toContain(windowsLikeRoot);
       expect(result.path).toBe(creationSnapshotPath);
-      expect(result.shellPath).toContain("C:/Users/me/ZCode");
+      expect(result.shellPath).toContain(gitBashLikeRoot);
       expect(result.shellPath).not.toContain("\\");
       expect(execFile).toHaveBeenCalledTimes(2);
 

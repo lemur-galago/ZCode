@@ -38,3 +38,12 @@ apps/zcode-cli/packages/design-plugin/hooks/run-hook.cmd text eol=lf
 # compared with the prompts the code builds; a CRLF checkout makes every such
 # comparison fail on Windows, so they stay LF.
 apps/zcode-cli/packages/core/tests/fixtures/** text eol=lf
+
+# Local patch (windows-workspace-tests): the bundled dynamic-workflows skill is compared line by
+# line with the facade and the prompt text the code builds; a CRLF checkout makes every such
+# comparison fail on Windows, so the skill stays LF.
+apps/zcode-cli/packages/bundled-skills/skills/dynamic-workflows/*.md text eol=lf
+
+# Local patch (windows-workspace-tests): the SSE fixtures are replayed by tests that split them on
+# LF; a CRLF checkout hands those tests a different set of frames, so they stay LF.
+apps/zcode-cli/packages/adapters/tests/fixtures/*.sse text eol=lf

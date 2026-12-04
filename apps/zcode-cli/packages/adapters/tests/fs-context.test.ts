@@ -460,13 +460,15 @@ describe("Node file and context adapters", () => {
         headLimit: 1,
       });
 
+      // Local patch (windows-workspace-tests): the results carry absolute host paths, so the
+      // relative forms expected of them are joined with the separator of the host.
       expect(files.files.map((path) => path.slice(dir.length + 1)).sort()).toEqual([
-        "src/index.test.ts",
-        "src/index.ts",
+        join("src", "index.test.ts"),
+        join("src", "index.ts"),
       ]);
       expect(grepFiles.files.map((path) => path.slice(dir.length + 1)).sort()).toEqual([
-        "src/index.test.ts",
-        "src/index.ts",
+        join("src", "index.test.ts"),
+        join("src", "index.ts"),
       ]);
       expect(grepFiles.numMatches).toBe(2);
       expect(grepContent.entries).toHaveLength(1);
@@ -536,8 +538,8 @@ describe("Node file and context adapters", () => {
 
       expect(counts.numMatches).toBe(2);
       expect(counts.entries.map((entry) => entry.path.slice(dir.length + 1)).sort()).toEqual([
-        "src/app.ts",
-        "src/view.tsx",
+        join("src", "app.ts"),
+        join("src", "view.tsx"),
       ]);
       expect(dashed.numMatches).toBe(1);
       expect(dashed.entries[0]).toMatchObject({
@@ -1186,7 +1188,11 @@ describe("Node file and context adapters", () => {
 
       expect(snapshot.envInfo.gitStatus).toBe("dirty");
       expect(statusText).toContain("... (truncated because it exceeds 2k characters.");
-      expect(statusText).toContain('run "git status" using Bash');
+      // Local patch (windows-workspace-tests): the prompt names the tool of the host - PowerShell
+      // on Windows, Bash elsewhere - as the product decides it.
+      expect(statusText).toContain(
+        `run "git status" using ${process.platform === "win32" ? "PowerShell" : "Bash"}`,
+      );
       expect(statusText).not.toContain("git status truncated after 20 entries");
       expect(statusText.length).toBeGreaterThan(2000);
     } finally {

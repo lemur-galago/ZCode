@@ -37,6 +37,7 @@ export function createCwdCapturePlan(
       : createPosixCwdCaptureCommand(
           request.command.command,
           options.dialect === "git-bash" ? windowsPathToGitBashPath(cwdFilePath) : cwdFilePath,
+          options.dialect === "git-bash",
         );
 
   return {
@@ -48,22 +49,30 @@ export function createCwdCapturePlan(
   };
 }
 
-function createPosixCwdCaptureCommand(command: string, cwdFilePath: string): string {
+function createPosixCwdCaptureCommand(
+  command: string,
+  cwdFilePath: string,
+  windowsForm: boolean,
+): string {
+  // Local patch (windows-workspace-tests): Git Bash names a directory under %TEMP% through its /tmp
+  // mount, and converting that name back gives a Windows path that does not exist - the capture was
+  // silently dropped for every such directory. `pwd -W` has the shell print the Windows form
+  // itself; a shell without that option falls back to `pwd -P`, which is all a POSIX host uses.
+  const printCwd = windowsForm ? "(pwd -W 2>/dev/null || pwd -P)" : "pwd -P";
   return [
     command,
     "__zcode_status=$?",
-    `if [ "$__zcode_status" -eq 0 ]; then pwd -P > ${shellQuote(cwdFilePath)}; fi`,
+    `if [ "$__zcode_status" -eq 0 ]; then ${printCwd} > ${shellQuote(cwdFilePath)}; fi`,
     'exit "$__zcode_status"',
   ].join("\n");
 }
 
 function createWindowsCmdCwdCaptureCommand(command: string, cwdFilePath: string): string {
-  return [
-    command,
-    'set "__zcode_status=%ERRORLEVEL%"',
-    `if "%__zcode_status%"=="0" cd > ${cmdQuote(cwdFilePath)}`,
-    "exit /b %__zcode_status%",
-  ].join("\r\n");
+  // Local patch (windows-workspace-tests): cmd.exe /c runs the first line of its command and drops
+  // the rest, so a multi-line wrapper captured nothing. One line carries the same contract: the
+  // directory is written only after a successful command, and a failed write does not turn that
+  // success into a failure (`ver >nul` resets ERRORLEVEL).
+  return `${command} && (cd > ${cmdQuote(cwdFilePath)} || ver >nul)`;
 }
 
 export function readCapturedCwd(

@@ -179,7 +179,7 @@ describe("NodeCustomCommandAdapter", () => {
       await rm(dir, { force: true, recursive: true });
     }
   });
-  it("discovers commands imported as file symlinks", async () => {
+  it("discovers commands imported as file symlinks", async (ctx) => {
     // 回归测试：外部 agent 导入默认 importMode="symlink"，命令文件是指向源文件的软链。
     // 旧逻辑只检查 entry.isFile() 会漏掉 symlink（readdir 报告为 isSymbolicLink()）。
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
@@ -194,7 +194,16 @@ describe("NodeCustomCommandAdapter", () => {
         sourceFile,
         ["---", "description: Commit staged changes", "---", "", "Commit $ARGUMENTS."].join("\n"),
       );
-      await symlink(sourceFile, join(commandDir, "commit.md"));
+      // Local patch (windows-workspace-tests): creating a file symlink on Windows requires
+      // SeCreateSymbolicLinkPrivilege or Developer Mode and fails with EPERM otherwise;
+      // skip only when the host refuses with EPERM.
+      try {
+        await symlink(sourceFile, join(commandDir, "commit.md"));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+        ctx.skip();
+        return;
+      }
 
       const adapter = createNodeCustomCommandAdapter({ homeDirectory: join(dir, "home") });
       const outcome = await adapter.discoverCommands({ workingDirectory: dir });
@@ -219,7 +228,10 @@ describe("NodeCustomCommandAdapter", () => {
       await mkdir(commandRoot, { recursive: true });
       await writeCommand(sourceDir, "deploy", "Deploy the app");
       // 目录级 symlink：stat 跟随链接后应识别为目录并递归扫描
-      await symlink(sourceDir, join(commandRoot, "ops"), "dir");
+      // Local patch (windows-workspace-tests): a directory symlink needs a privilege on
+      // Windows (EPERM without Developer Mode); a junction is the same kind of directory
+      // link and needs none. Other platforms ignore the type argument.
+      await symlink(sourceDir, join(commandRoot, "ops"), "junction");
 
       const adapter = createNodeCustomCommandAdapter({ homeDirectory: join(dir, "home") });
       const outcome = await adapter.discoverCommands({ workingDirectory: dir });
@@ -230,14 +242,23 @@ describe("NodeCustomCommandAdapter", () => {
     }
   });
 
-  it("skips dangling command symlinks without failing the scan", async () => {
+  it("skips dangling command symlinks without failing the scan", async (ctx) => {
     const dir = await mkdtemp(join(tmpdir(), "zcode-commands-"));
     const commandDir = join(dir, ".zcode", "commands");
 
     try {
       await mkdir(commandDir, { recursive: true });
       await writeCommand(commandDir, "kept", "Real command");
-      await symlink(join(dir, "does-not-exist.md"), join(commandDir, "broken.md"));
+      // Local patch (windows-workspace-tests): creating a file symlink on Windows requires
+      // SeCreateSymbolicLinkPrivilege or Developer Mode and fails with EPERM otherwise;
+      // skip only when the host refuses with EPERM.
+      try {
+        await symlink(join(dir, "does-not-exist.md"), join(commandDir, "broken.md"));
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+        ctx.skip();
+        return;
+      }
 
       const adapter = createNodeCustomCommandAdapter({ homeDirectory: join(dir, "home") });
       const outcome = await adapter.discoverCommands({ workingDirectory: dir });

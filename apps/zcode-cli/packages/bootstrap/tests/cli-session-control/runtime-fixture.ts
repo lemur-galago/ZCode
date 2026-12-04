@@ -29,7 +29,10 @@ export async function fixture(
   const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
   cleanup.push(async () => {
     store.close();
-    await rm(cwd, { recursive: true, force: true });
+    // Local patch (windows-workspace-tests): a process that ran in the fixture directory keeps it as
+    // its working directory until the host has finished tearing it down, and Windows then refuses to
+    // remove it (EBUSY, ENOTEMPTY). The retries are what Node offers for exactly this case.
+    await rm(cwd, { force: true, maxRetries: 20, recursive: true, retryDelay: 50 });
   });
   const events: Array<{ type: string; sessionId: string; turnId?: string; payload: unknown }> = [];
   onTestFailed(() => {

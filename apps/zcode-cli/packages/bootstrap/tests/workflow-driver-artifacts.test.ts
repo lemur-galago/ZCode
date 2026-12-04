@@ -317,12 +317,22 @@ describe("workflow driver — 产物发布（artifact.file）", () => {
     );
   });
 
-  it("工作区内指向外部的软链按解析后的真实路径判越界", async () => {
+  it("工作区内指向外部的软链按解析后的真实路径判越界", async (ctx) => {
     // 这一条是发布与世界读取的分界：files.read 只做词法检查，而发布会把字节拷进一个持久
     // store 摆到用户面前，所以软链必须堵住。
     const link = join(workspace, "leak.txt");
     await rm(link, { force: true });
-    await symlink(join(outside, "secret.txt"), link);
+    // Local patch (windows-workspace-tests): the subject of this test is the resolution of a
+    // file symlink, which a junction cannot stand in for. Creating one on Windows requires
+    // SeCreateSymbolicLinkPrivilege or Developer Mode and fails with EPERM otherwise;
+    // skip only when the host refuses with EPERM.
+    try {
+      await symlink(join(outside, "secret.txt"), link);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+      ctx.skip();
+      return;
+    }
     const { store, writes } = fakeArtifactStore();
     const driver = makeDriver({
       cwd: workspace,
@@ -337,10 +347,19 @@ describe("workflow driver — 产物发布（artifact.file）", () => {
     expect(writes).toHaveLength(0);
   });
 
-  it("工作区内部的软链照常可发布（判据是真实路径的落点，而非是否软链）", async () => {
+  it("工作区内部的软链照常可发布（判据是真实路径的落点，而非是否软链）", async (ctx) => {
     const link = join(workspace, "alias.pdf");
     await rm(link, { force: true });
-    await symlink(join(workspace, "out", "report.pdf"), link);
+    // Local patch (windows-workspace-tests): like the link pointing out of the workspace above,
+    // a file symlink is the subject here too and cannot be replaced by a junction; skip only
+    // when the host refuses to create it with EPERM.
+    try {
+      await symlink(join(workspace, "out", "report.pdf"), link);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+      ctx.skip();
+      return;
+    }
     const { store } = fakeArtifactStore();
     const driver = makeDriver({
       cwd: workspace,

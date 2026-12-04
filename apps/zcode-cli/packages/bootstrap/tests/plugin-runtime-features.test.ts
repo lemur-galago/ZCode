@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { join } from "node:path";
 import type { PluginLoadOutcome, PluginMetadata } from "@zcode/contracts";
 import { resolvePluginRuntimeFeatures } from "../src/app/plugin-runtime-features.js";
 import { resolveBuiltInNodeReplMcpServers } from "../src/app/built-in-node-repl.js";
@@ -34,7 +35,10 @@ describe("resolvePluginRuntimeFeatures", () => {
       resolvePluginRuntimeFeatures(outcome([plugin("browser-use@zcode-plugins-official", true)])),
     ).toEqual({
       browserUse: true,
-      browserDocumentationRoot: "/tmp/plugin/docs",
+      // Local patch (windows-workspace-tests): the docs directory is joined to the plugin
+      // root with the host path API, so the separator of the result is the host's and the
+      // expectation is joined rather than spelled out with forward slashes.
+      browserDocumentationRoot: join("/tmp/plugin", "docs"),
     });
   });
 
@@ -62,7 +66,12 @@ describe("resolvePluginRuntimeFeatures", () => {
       enabledServers.node_repl?.type === "stdio"
         ? enabledServers.node_repl.args?.at(-1)
         : undefined,
-    ).toBe("/tmp/host/dist/mcp/server.js");
+    ).toBe(
+      // Local patch (windows-workspace-tests): the artifact path is joined to the host root
+      // with the host path API, so the separator of the result is the host's and the
+      // expectation is joined rather than spelled out with forward slashes.
+      join("/tmp/host", "dist", "mcp", "server.js"),
+    );
     expect(enabledServers.browser_use).toBeUndefined();
   });
 

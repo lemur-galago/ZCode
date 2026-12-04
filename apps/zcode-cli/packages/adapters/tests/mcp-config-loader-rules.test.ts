@@ -141,7 +141,10 @@ it("skips the workspace directory when it cannot be inspected", async () => {
     pluginStorageRoot: plugins,
     pluginRoots: [],
     // 名称超长使 stat 报 ENAMETOOLONG；修复前非 ENOENT 错误会让整次加载失败。
-    workingDirectory: join(root, "x".repeat(300)),
+    // Local patch (windows-workspace-tests): on Windows a 300-character path segment
+    // reports ENOENT rather than ENAMETOOLONG; exceeding the 32767-char extended path
+    // limit triggers ENAMETOOLONG there as well.
+    workingDirectory: join(root, "x".repeat(process.platform === "win32" ? 40_000 : 300)),
     logger: { warn, debug: vi.fn(), info: vi.fn(), error: vi.fn() } as unknown as Logger,
   });
   const loaded = await loader.load();

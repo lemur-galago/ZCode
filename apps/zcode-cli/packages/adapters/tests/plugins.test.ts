@@ -314,7 +314,11 @@ describe("NodePluginAdapter", () => {
       vi.mocked(asyncFs.readFile).mockClear();
       for (let i = 0; i < 2; i += 1) {
         await expect(reader.json(path)).rejects.toMatchObject({ code: "ENOENT" });
-        await expect(reader.json(nested)).rejects.toMatchObject({ code: "ENOTDIR" });
+        // Local patch (windows-workspace-tests): the reader passes the code of the host through, and
+        // a path below a regular file is ENOENT on Windows where POSIX says ENOTDIR.
+        await expect(reader.json(nested)).rejects.toMatchObject({
+          code: process.platform === "win32" ? "ENOENT" : "ENOTDIR",
+        });
       }
       expect(
         vi.mocked(asyncFs.readFile).mock.calls.filter(([file]) => file === path || file === nested),
@@ -1190,14 +1194,23 @@ describe("NodePluginAdapter", () => {
       http_proxy: "http://ambient-proxy:8080",
     });
 
+    // Local patch (windows-workspace-tests): environment names are case-insensitive on Windows and
+    // the product keeps one spelling of every proxy variable there, the lower-case one; the
+    // upper-case spelling exists on POSIX hosts only.
+    const upperCaseProxyEnv =
+      process.platform === "win32"
+        ? {}
+        : {
+            ALL_PROXY: "http://127.0.0.1:7890",
+            HTTPS_PROXY: "http://127.0.0.1:7890",
+            HTTP_PROXY: "http://127.0.0.1:7890",
+            NO_PROXY: "localhost,127.0.0.1",
+          };
     expect(env).toMatchObject({
-      ALL_PROXY: "http://127.0.0.1:7890",
+      ...upperCaseProxyEnv,
       CURL_CA_BUNDLE: "/tmp/root-ca.pem",
       GIT_SSL_CAINFO: "/tmp/root-ca.pem",
-      HTTPS_PROXY: "http://127.0.0.1:7890",
-      HTTP_PROXY: "http://127.0.0.1:7890",
       NODE_EXTRA_CA_CERTS: "/tmp/root-ca.pem",
-      NO_PROXY: "localhost,127.0.0.1",
       PATH: "/usr/bin:/bin",
       REQUESTS_CA_BUNDLE: "/tmp/root-ca.pem",
       SSL_CERT_FILE: "/tmp/root-ca.pem",

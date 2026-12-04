@@ -1,6 +1,30 @@
+import { createRequire } from "node:module";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("electron", () => ({ webContents: { getAllWebContents: () => [] } }));
-import { BrowserGuestManager } from "../../../../../packages/desktop/src/main/browserView/browserGuestManager.js";
+
+type BrowserGuestManagerModule = typeof import("../../../../../packages/desktop/src/main/browserView/browserGuestManager.js");
+
+// Local patch (windows-workspace-tests): not a Windows difference. The guest manager is desktop
+// source, and its modules import workspace packages that only an install of the whole monorepo
+// links; the installer of this fork installs the closure of the CLI alone. Where those links are
+// missing the import failed before a single test ran, so the file checks for them first and is
+// skipped, with the reason reported, where they are absent.
+const desktopMainDir = fileURLToPath(
+  new URL("../../../../../packages/desktop/src/main/", import.meta.url),
+);
+const desktopDependenciesLinked = (() => {
+  try {
+    createRequire(join(desktopMainDir, "logger.ts")).resolve("@zcode/services/node");
+    return true;
+  } catch {
+    return false;
+  }
+})();
+const { BrowserGuestManager } = (desktopDependenciesLinked
+  ? await import("../../../../../packages/desktop/src/main/browserView/browserGuestManager.js")
+  : { BrowserGuestManager: undefined }) as BrowserGuestManagerModule;
 
 function setup() {
   const manager = new BrowserGuestManager();
@@ -20,7 +44,7 @@ function setup() {
   return { manager, context, exec };
 }
 
-describe("Main browser scope owner", () => {
+describe.skipIf(!desktopDependenciesLinked)("Main browser scope owner", () => {
   it("资源身份按窗口稳定，Host 重建无需更换", () => {
     const s = setup();
     expect(s.manager.getBackendIdentity(1)).toEqual(s.manager.getBackendIdentity(1));
@@ -119,7 +143,9 @@ describe("Main browser scope owner", () => {
   });
 });
 
-it("Host 桥重建后仍向同一 Main owner 释放旧作用域", async () => {
+it.skipIf(!desktopDependenciesLinked)(
+  "Host 桥重建后仍向同一 Main owner 释放旧作用域",
+  async () => {
   const { createBrowserControlMainBridge } =
     await import("../../../../../packages/desktop/src/host/browserControlMainBridge.js");
   const manager = new BrowserGuestManager();
@@ -156,7 +182,7 @@ it("Host 桥重建后仍向同一 Main owner 释放旧作用域", async () => {
   manager.disposeAll();
 });
 
-it.each(["desktop-continuous", "web-remote-replayable"] as const)(
+it.skipIf(!desktopDependenciesLinked).each(["desktop-continuous", "web-remote-replayable"] as const)(
   "ambient 只读视图可见当前会话的 scoped 页面，执行隔离不放宽：%s",
   async (clientMode) => {
     const s = setup();

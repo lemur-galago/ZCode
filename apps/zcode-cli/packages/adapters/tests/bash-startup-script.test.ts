@@ -144,8 +144,11 @@ describe("bash source script materializer", () => {
         shellDialect: "git-bash",
       });
 
+      // Local patch (windows-workspace-tests): the materialized prelude is quoted only when its shell
+      // path needs it, so a Git Bash path comes unquoted on Windows while the same file on a POSIX
+      // host is always quoted; the order of the sources is what is checked here.
       expect(rewritten.command.command).toMatch(
-        /^\. \/c\/Users\/me\/AppData\/Local\/ZCode\/shell-snapshots\/snapshot-bash-1\.sh 2>\/dev\/null \|\| true\n\. '.+embedded-search-startup-.+\.sh'\ngrep needle file\.txt$/u,
+        /^\. \/c\/Users\/me\/AppData\/Local\/ZCode\/shell-snapshots\/snapshot-bash-1\.sh 2>\/dev\/null \|\| true\n\. '?\/[^'\n]+embedded-search-startup-.+\.sh'?\ngrep needle file\.txt$/u,
       );
 
       const startupDir = join(rootDir, "bash-startup", "session");

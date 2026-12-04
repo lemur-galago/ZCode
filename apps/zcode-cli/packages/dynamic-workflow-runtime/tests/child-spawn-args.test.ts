@@ -46,7 +46,14 @@ const roots: string[] = [];
 
 afterEach(async () => {
   spawnCalls.length = 0;
-  await Promise.all(roots.splice(0).map((root) => rm(root, { force: true, recursive: true })));
+  // Local patch (windows-workspace-tests): the run settles as soon as the sandbox has reported, and
+  // the sandbox process may still be leaving its working directory, which Windows keeps locked until
+  // then; the removal waits for it with the retries Node offers for exactly this case.
+  await Promise.all(
+    roots
+      .splice(0)
+      .map((root) => rm(root, { force: true, maxRetries: 20, recursive: true, retryDelay: 50 })),
+  );
 });
 
 async function tempRoot(prefix: string): Promise<string> {

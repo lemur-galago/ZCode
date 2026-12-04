@@ -1,11 +1,27 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import {
   runSqliteSessionMigrations,
   runSqliteSessionMigrationsAsync,
   type SqliteMigrationProgress,
 } from "../src/storage/session-store/migration-runner.js";
 import { runSessionDatabaseIdentityMigration } from "@zcode/shared/sqlite-migrations";
+
+// Local patch (windows-workspace-tests): not a Windows difference, but found by these runs.
+// The migration of a database that already has tables writes a backup next to it, and an
+// in-memory database is named by the relative ":memory:", which the runner requires verbatim;
+// the backup therefore landed in backup/ under the working directory, inside the repository.
+// This file runs with a temporary working directory, which is removed afterwards.
+const workingDirectory = process.cwd();
+const scratch = await mkdtemp(join(tmpdir(), "zcode-migration-backup-"));
+beforeAll(() => process.chdir(scratch));
+afterAll(async () => {
+  process.chdir(workingDirectory);
+  await rm(scratch, { recursive: true, force: true });
+});
 it("Source 记账失败回滚新表，Agent 与 Source 都拒绝已有 checksum 损坏", async () => {
   const db = new DatabaseSync(":memory:");
   try {

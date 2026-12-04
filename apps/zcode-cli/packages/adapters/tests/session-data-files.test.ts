@@ -66,7 +66,10 @@ describe("node session data files", () => {
     const outside = join(root, "outside");
     await write(join(outside, "precious.txt"), 50);
     await mkdir(join(cli, "artifacts"), { recursive: true });
-    await symlink(outside, join(cli, "artifacts", "sess_link"));
+    // Local patch (windows-workspace-tests): a directory symlink needs a privilege on
+    // Windows (EPERM without Developer Mode); a junction is reported as a symbolic link
+    // by lstat and needs none. Other platforms ignore the type argument.
+    await symlink(outside, join(cli, "artifacts", "sess_link"), "junction");
     expect(await files.measureSession("sess_link")).toBe(0);
     await files.removeSession("sess_link");
     expect((await stat(join(outside, "precious.txt"))).size).toBe(50);
