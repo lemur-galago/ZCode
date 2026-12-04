@@ -1,6 +1,14 @@
 import React from "react";
 import type { TuiCopy } from "@zcode/i18n";
-import type { Message } from "./app-model.js";
+// Local patch (compact-progress): the lines of the row of a compaction.
+import {
+  COMPACT_PROCESSING_TICK_MS,
+  compactElapsedSeconds,
+  compactRowLines,
+  isRunningCompactTimelineStatus,
+  type CompactRowLine,
+} from "./app-compact-timeline.js";
+import type { Message, TimelineMessage } from "./app-model.js";
 import { EmptyTranscriptLogo } from "./app-empty-transcript.js";
 import { DEFAULT_TUI_COPY } from "./app-locale.js";
 // Local patch (script-highlight): scripts in user messages.
@@ -263,38 +271,39 @@ function CompactTimelineRow({
   if (!timeline || timeline.type !== "context_compaction") {
     return h("box", null);
   }
-  const compactCopy = copy.transcript.compact;
-  const label =
-    timeline.status === "started"
-      ? compactCopy.started
-      : timeline.status === "retrying"
-        ? compactCopy.retrying({
-            attempt: timeline.attempt ?? 0,
-            maxAttempts: timeline.maxAttempts ?? 0,
-          })
-        : timeline.status === "skipped"
-          ? compactCopy.skipped
-          : timeline.status === "failed"
-            ? compactCopy.failed
-            : timeline.status === "interrupted"
-              ? compactCopy.interrupted
-              : compactCopy.completed;
-  const retry =
-    timeline.status === "failed" || timeline.status === "interrupted"
-      ? compactCopy.retry(timeline.command ?? "/compact")
-      : undefined;
-  const center = retry ? ` ${label} | ${retry} ` : ` ${label} `;
-  const sideWidth = Math.max(4, Math.floor((terminalWidth - center.length - 6) / 2));
-  const line = "-".repeat(sideWidth);
-  const color =
-    timeline.status === "failed"
-      ? theme.warning
-      : timeline.status === "started"
-        ? theme.accent
-        : timeline.status === "retrying"
-          ? theme.accent
-          : theme.textMuted;
+  // Local patch (compact-progress): the lines of the row are drawn by a
+  // component of their own — it keeps the count of the seconds in its state.
+  return h(CompactTimelineLines, { copy, terminalWidth, theme, timeline });
+}
 
+function CompactTimelineLines({
+  copy,
+  terminalWidth,
+  theme,
+  timeline,
+}: {
+  copy: TuiCopy;
+  terminalWidth: number;
+  theme: TuiThemeTokens;
+  timeline: TimelineMessage;
+}): React.ReactElement {
+  // Local patch (compact-progress): the opening separator, the caption which
+  // counts the seconds under it while the operation runs, and the separator
+  // which closes the row with the result or the failure.
+  const seconds = useCompactElapsedSeconds(timeline);
+  return compactTimelineRowFrame(
+    compactRowLines(timeline, copy.transcript.compact, { seconds, width: terminalWidth }),
+    theme,
+  );
+}
+
+// Local patch (compact-progress): the frame of the row of a compaction — a
+// text element per line, each in the color of its state.
+export function compactTimelineRowFrame(
+  lines: readonly CompactRowLine[],
+  theme: TuiThemeTokens,
+): React.ReactElement {
+  const colors = { accent: theme.accent, muted: theme.textMuted, warning: theme.warning };
   return h(
     "box",
     {
@@ -308,13 +317,22 @@ function CompactTimelineRow({
         width: "100%",
       },
     },
-    h(
-      "text",
-      {
-        key: "compact-timeline",
-        style: { fg: color },
-      },
-      `${line}${center}${line}`,
-    ),
+    ...lines.map((line) => h("text", { key: line.key, style: { fg: colors[line.color] } }, line.text)),
   );
+}
+
+// Local patch (compact-progress): the seconds of a running row. The clock is
+// read on a timer, and the row draws again only when the second changes; a
+// row which is over takes the length of the whole run from its end.
+function useCompactElapsedSeconds(timeline: TimelineMessage): number | undefined {
+  const running = isRunningCompactTimelineStatus(timeline.status);
+  const [seconds, setSeconds] = React.useState(() => compactElapsedSeconds(timeline, Date.now()));
+  React.useEffect(() => {
+    if (!running) return;
+    const read = () => setSeconds(compactElapsedSeconds(timeline, Date.now()));
+    read();
+    const timer = setInterval(read, COMPACT_PROCESSING_TICK_MS);
+    return () => clearInterval(timer);
+  }, [running, timeline]);
+  return running ? seconds : compactElapsedSeconds(timeline, Date.now());
 }
