@@ -87,7 +87,9 @@ async function createFixture(): Promise<Fixture> {
   let apps = 0;
   const deps: RunDependencies = {
     cwd: () => launchCwd,
-    env: { HOME: home },
+    // windows-cli-tests: on win32 the default path follows USERPROFILE, the
+    // way os.homedir() does, so the fake home is named by both keys.
+    env: { HOME: home, USERPROFILE: home },
     createManagedCdpBrowserRuntime: (options) => {
       runtimeStatePaths.push(options?.storageStatePath);
       return { browserControlPort: {} as never, close: async () => undefined };
