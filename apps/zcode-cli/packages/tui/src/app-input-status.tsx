@@ -33,12 +33,18 @@ const STATUS_MODEL_EFFORT_SEPARATOR = " · ";
 const STATUS_RIGHT_GROUP_GAP = "  ";
 // Local patch (status-compact-button): clickable compact trigger glyph, the
 // last segment of the row - right after the context badge (user asked for it
-// at the far right). The emoji renders ~1.7x taller than text glyphs and
-// takes 2 terminal cells; displayWidth() undercounts astral emoji, so the
-// budget uses the explicit width below. The glyph sits one cell after the
-// badge - the room its trailing space took before the move - so the row keeps
-// its width; after any other segment the usual gap separates it.
-const STATUS_COMPACT_GLYPH = "🔄";
+// at the far right). The sign is plain text of one cell on purpose, not an
+// emoji: a wide glyph takes two cells and its second cell is only a
+// continuation of the first, and the terminal of an IDE (IDEA 2026.3: pseudo
+// console, then its own emulator) keeps such a pair under special rules.
+// With the emoji "missing glyph" boxes showed up around it at the right edge
+// of the row and in the column above it (2026-12-04). The leading space keeps
+// the target two cells wide, the width the emoji had, with the sign itself in
+// the last cell under the edge of the frame; the budget uses the explicit
+// width below. The glyph sits one cell after the badge - the room its
+// trailing space took before the move - so the row keeps its width; after any
+// other segment the usual gap separates it.
+const STATUS_COMPACT_GLYPH = " ↺";
 const STATUS_COMPACT_GLYPH_WIDTH = 2;
 const STATUS_COMPACT_BADGE_GAP = " ";
 // Local patch (process-memory-indicator): the session's memory usage segment
@@ -399,9 +405,9 @@ export function inputActiveStatusRow(
       ? h("text", { style: { fg: palette.muted, flexShrink: 0 } }, rightGroup.badge)
       : null,
     // Local patch (status-compact-button): clickable compact glyph, the last
-    // segment of the row, right after the context badge; a compact emoji
-    // target (2 cells) for the same /compact command the composer submits —
-    // the badge itself stays a plain indicator.
+    // segment of the row, right after the context badge; a two-cell target
+    // for the same /compact command the composer submits — the badge itself
+    // stays a plain indicator.
     rightGroup?.compact &&
     (rightGroup.badge || rightGroup.quota?.length || rightGroup.model || rightGroup.effort)
       ? h(

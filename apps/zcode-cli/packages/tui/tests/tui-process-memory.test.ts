@@ -43,7 +43,7 @@ const STATUS_OPTIONS = {
   onStatusCompactMouseDown: () => undefined,
   thoughtLevel: "high",
 };
-const RIGHT_GROUP_AFTER_MEMORY = ["GLM-5.3", " · ", "high", "  ", "45.2K / 1M (5%)", " ", "🔄"];
+const RIGHT_GROUP_AFTER_MEMORY = ["GLM-5.3", " · ", "high", "  ", "45.2K / 1M (5%)", " ", " ↺"];
 
 type TextNode = {
   onMouseDown?: (event: { preventDefault: () => void; stopPropagation: () => void }) => void;
@@ -229,7 +229,7 @@ test("drops the memory segment before anything else on a narrow terminal", () =>
   assert.deepEqual(textsAt(58), RIGHT_GROUP_AFTER_MEMORY);
   // Below that the existing order applies: effort first, then the model.
   assert.deepEqual(textsAt(40), RIGHT_GROUP_AFTER_MEMORY);
-  assert.deepEqual(textsAt(30), ["GLM-5.3", "  ", "45.2K / 1M (5%)", " ", "🔄"]);
+  assert.deepEqual(textsAt(30), ["GLM-5.3", "  ", "45.2K / 1M (5%)", " ", " ↺"]);
 });
 
 test("keeps the row unchanged when no memory usage is known", () => {
@@ -266,7 +266,7 @@ test("a notice owns the row while it is shown", () => {
     "  ",
     "45.2K / 1M (5%)",
     " ",
-    "🔄",
+    " ↺",
   ]);
   const command = nodes.find((node) => node.text.startsWith("zcode --resume"));
   assert.deepEqual(command?.style, { fg: palette.accent, flexShrink: 0 });
@@ -303,7 +303,7 @@ test("a notice keeps the command whole on a narrow terminal", () => {
     "  ",
     "45.2K / 1M (5%)",
     " ",
-    "🔄",
+    " ↺",
   ]);
   // The notice no longer fits whole: the right group gives way and the text is
   // shortened; the command is the part worth copying, so it stays whole.

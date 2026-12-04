@@ -538,7 +538,7 @@ test("the top border of the composer is dragged in the running TUI", async () =>
     assert.ok(rows[12].includes("╭"), rows[12]);
     assert.ok(rows[13].includes("x x"), rows[13]);
     assert.ok(rows[29].includes("╰"), rows[29]);
-    assert.ok(rows[30].includes("🔄"), rows[30]);
+    assert.ok(rows[30].includes(" ↺"), rows[30]);
 
     // Pulled down, the border follows to the stock six, where the long
     // draft keeps it.
