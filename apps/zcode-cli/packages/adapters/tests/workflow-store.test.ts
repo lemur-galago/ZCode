@@ -84,7 +84,10 @@ describe("Node workflow store", () => {
       });
       const artifact = await store.writeArtifact("wf_test", "artifacts/clarify.md", "# ok\n");
 
-      expect(artifact.relativePath).toBe("artifacts/clarify.md");
+      // Local patch (windows-workspace-tests): writeArtifact returns the relative path in the
+      // separators of the host (path.normalize); it opens the file on this host and no product
+      // code compares it with a "/"-separated literal.
+      expect(artifact.relativePath).toBe(join("artifacts", "clarify.md"));
       expect((await store.readRun("wf_test"))?.task).toBe("work");
       expect((await store.readLatestRun({ cwd: "/repo", kind: "expert" }))?.runId).toBe("wf_test");
       expect(await store.readEvents("wf_test")).toHaveLength(1);

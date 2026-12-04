@@ -159,6 +159,17 @@ async function ensureShimFile(binDir: string, shim: NodeFallbackShimFile): Promi
     await rename(temporaryPath, shimPath);
   } catch (error) {
     await rm(temporaryPath, { force: true });
+    // Local patch (windows-workspace-tests): concurrent agents write the same bytes, and on
+    // Windows a rename that loses the race onto the same file is refused with EPERM while the
+    // winner's file is still held or being replaced, where POSIX replaces it. The file in place
+    // carries the wanted content all the same, so the losing writer is done; on any other
+    // outcome, and on a POSIX host, the error is thrown as before.
+    if (
+      process.platform === "win32" &&
+      (error as NodeJS.ErrnoException).code === "EPERM" &&
+      (await isShimCurrent(shimPath, shim))
+    )
+      return;
     throw error;
   }
 }

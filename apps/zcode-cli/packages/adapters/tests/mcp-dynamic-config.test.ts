@@ -611,7 +611,31 @@ it("holds stable execution paths during standalone activation and observes its c
   try {
     await mkdir(join(plugin, ".zcode-plugin"), { recursive: true });
     await writeFile(join(plugin, ".zcode-plugin", "plugin.json"), manifest("old"));
-    const settings = { plugins: { dirs: [plugin] }, mcp: { servers: {} } };
+    // Local patch (windows-workspace-tests): the manifest directory of an inline plugin is
+    // watched, and Windows refuses to rename a directory that has a watched subdirectory
+    // (EPERM) where POSIX renames it all the same. An activation targets an installed plugin,
+    // whose directory is not watched inside, so the plugin is declared by the inventory.
+    await writeFile(
+      join(root, "installed_plugins.json"),
+      JSON.stringify({
+        version: 1,
+        plugins: [
+          {
+            id: "example@test",
+            name: "example",
+            marketplace: "test",
+            version: "1",
+            installPath: plugin,
+            installedAt: "2026-01-01",
+            scope: "user",
+          },
+        ],
+      }),
+    );
+    const settings = {
+      plugins: { enabledPlugins: { "example@test": true } },
+      mcp: { servers: {} },
+    };
     await writeFile(config, JSON.stringify(settings));
     source = await createDynamicMcpConfigSource({
       configPaths: [config],

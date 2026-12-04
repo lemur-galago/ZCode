@@ -18,6 +18,13 @@ const CLI_TOOLS = [
 ];
 const APP_ONLY_TOOLS = ["ListProjects", "OpenSession", "SetSessionArchived", "SetSessionPinned"];
 const cleanups: Array<() => Promise<void>> = [];
+
+// Local patch (windows-workspace-tests): a process that ran in a working directory keeps it as its
+// working directory until the host has finished tearing it down, and Windows then refuses to remove
+// it with EBUSY. The retries are what Node offers for exactly this case.
+async function removeCwd(cwd: string): Promise<void> {
+  await rm(cwd, { force: true, maxRetries: 20, recursive: true, retryDelay: 50 });
+}
 afterEach(async () => {
   for (const close of cleanups.splice(0).reverse()) await close();
 });
@@ -28,7 +35,7 @@ describe("standalone session tools bootstrap", () => {
     const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
     cleanups.push(async () => {
       store.close();
-      await rm(cwd, { recursive: true, force: true });
+      await removeCwd(cwd);
     });
     const sessionId = createSessionId("standalone-root");
     let calls = 0;
@@ -92,7 +99,7 @@ describe("standalone session tools bootstrap", () => {
       const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
       cleanups.push(async () => {
         store.close();
-        await rm(cwd, { recursive: true, force: true });
+        await removeCwd(cwd);
       });
       const sessionId = createSessionId("resumed-root");
       const original = await createRegistryBackedTestApp({
@@ -176,7 +183,7 @@ describe("standalone session tools bootstrap", () => {
     const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
     cleanups.push(async () => {
       store.close();
-      await rm(cwd, { recursive: true, force: true });
+      await removeCwd(cwd);
     });
     const sessionId = createSessionId("actor-yolo");
     let actorCalls = 0;
@@ -265,7 +272,7 @@ describe("standalone session tools bootstrap", () => {
       const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
       cleanups.push(async () => {
         store.close();
-        await rm(cwd, { recursive: true, force: true });
+        await removeCwd(cwd);
       });
       const actorId = createSessionId("actor-approval");
       const target = join(cwd, "background.txt");
@@ -366,7 +373,7 @@ describe("standalone session tools bootstrap", () => {
     const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
     cleanups.push(async () => {
       store.close();
-      await rm(cwd, { recursive: true, force: true });
+      await removeCwd(cwd);
     });
     const target = join(cwd, "attention.txt");
     const asked = Promise.withResolvers<PermissionBrokerRequest>();
@@ -509,7 +516,7 @@ describe("standalone session tools bootstrap", () => {
     const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
     cleanups.push(async () => {
       store.close();
-      await rm(cwd, { recursive: true, force: true });
+      await removeCwd(cwd);
     });
     const target = join(cwd, "cancelled.txt");
     const asked = Promise.withResolvers<PermissionBrokerRequest>();
@@ -586,7 +593,7 @@ describe("standalone session tools bootstrap", () => {
 
   it("closing a rejected background root does not dispose the actor model adapter", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "zcode-control-close-isolation-"));
-    cleanups.push(async () => rm(cwd, { recursive: true, force: true }));
+    cleanups.push(async () => removeCwd(cwd));
     let calls = 0;
     const root = await createRegistryBackedTestApp({
       standaloneSessionControl: true,
@@ -634,7 +641,7 @@ describe("standalone session tools bootstrap", () => {
 
   it("leaves an ordinary embedded runtime without either surface", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "zcode-control-embedded-"));
-    cleanups.push(async () => rm(cwd, { recursive: true, force: true }));
+    cleanups.push(async () => removeCwd(cwd));
     const root = await createRegistryBackedTestApp({
       skipUserConfig: true,
       env: { ZCODE_STORAGE_DIR: cwd },

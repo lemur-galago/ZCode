@@ -1,6 +1,13 @@
 import { EventEmitter } from "node:events";
+import { dirname, join, resolve } from "node:path";
 import { expect, it, vi } from "vitest";
+import { normalizePluginConfigPathForComparison } from "../src/config/plugin-secrets.adapter.js";
 import { createDynamicMcpConfigSource } from "../src/mcp/config-source.js";
+
+// Local patch (windows-workspace-tests): the product joins a plugin manifest onto its plugin root
+// with the host path API, and the virtual file system below answers exact paths only.
+const NEW_PLUGIN_MANIFEST = resolve("/new-plugin", ".zcode-plugin", "plugin.json");
+const PLUGIN_MANIFEST = resolve("/workspace/plugin", ".zcode-plugin", "plugin.json");
 
 const state = vi.hoisted(() => ({
   config: "{}",
@@ -32,7 +39,7 @@ vi.mock("node:fs/promises", async (original) => ({
       }
       return state.config;
     }
-    if (path === "/new-plugin/.zcode-plugin/plugin.json")
+    if (path === NEW_PLUGIN_MANIFEST)
       return JSON.stringify({ name: "test", mcpServers: { service: { command: "node" } } });
     throw Object.assign(new Error("missing"), { code: "ENOENT" });
   },
@@ -76,9 +83,9 @@ it("rereads newly declared files under an existing watched directory after cover
   state.entered = Promise.withResolvers<void>();
   state.release = Promise.withResolvers<void>();
   state.config = JSON.stringify({ plugins: { dirs: ["/workspace/plugin"] } });
-  const manifest = "/workspace/plugin/.zcode-plugin/plugin.json";
-  const oldFile = "/workspace/plugin/old.json";
-  const newFile = "/workspace/plugin/new.json";
+  const manifest = PLUGIN_MANIFEST;
+  const oldFile = resolve("/workspace/plugin", "old.json");
+  const newFile = resolve("/workspace/plugin", "new.json");
   state.files.set(manifest, JSON.stringify({ name: "example", mcpServers: "old.json" }));
   state.files.set(oldFile, JSON.stringify({ mcpServers: { service: { command: "old" } } }));
   const source = await createDynamicMcpConfigSource({
@@ -118,13 +125,17 @@ it("publishes private workspace options on save and falls back to user options o
     plugins: { dirs: ["/workspace/plugin"], options: { "example@inline": { label: "user" } } },
   });
   const project = "/workspace/project/.zcode/config.json";
-  const secrets = "/workspace/plugin-secrets.json";
+  // Local patch (windows-workspace-tests): the private file lives next to the plugin storage root
+  // and is keyed by the comparison key of the workspace; the host path API decides both forms, so
+  // the fixture asks for them instead of spelling them out with forward slashes.
+  const secrets = join(dirname("/workspace/plugins"), "plugin-secrets.json");
+  const workspaceKey = normalizePluginConfigPathForComparison("/workspace/project");
   state.files.set(
     project,
     JSON.stringify({ plugins: { options: { "example@inline": { label: "repository" } } } }),
   );
   state.files.set(
-    "/workspace/plugin/.zcode-plugin/plugin.json",
+    PLUGIN_MANIFEST,
     JSON.stringify({
       name: "example",
       userConfig: { label: { type: "string" } },
@@ -149,7 +160,7 @@ it("publishes private workspace options on save and falls back to user options o
         version: 1,
         user: {},
         workspaces: {
-          "/workspace/project": { "example@inline": { label: "private" } },
+          [workspaceKey]: { "example@inline": { label: "private" } },
         },
       }),
     );

@@ -2,7 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { SQLITE_MIGRATIONS } from "../src/storage/session-store/migrations.js";
 import {
   runSqliteSessionMigrations,
@@ -24,6 +24,19 @@ afterEach(async () => {
     db.close();
   }
   for (const dir of dirs.splice(0)) await rm(dir, { recursive: true, force: true });
+});
+
+// Local patch (windows-workspace-tests): not a Windows difference, but found by these runs.
+// The migration of a database that already has tables writes a backup next to it, and an
+// in-memory database is named by the relative ":memory:", which the runner requires verbatim;
+// the backup therefore landed in backup/ under the working directory, inside the repository.
+// This file runs with a temporary working directory, which is removed afterwards.
+const workingDirectory = process.cwd();
+const scratch = await mkdtemp(join(tmpdir(), "zcode-migration-backup-"));
+beforeAll(() => process.chdir(scratch));
+afterAll(async () => {
+  process.chdir(workingDirectory);
+  await rm(scratch, { recursive: true, force: true });
 });
 
 describe("Todo144：迁移启动状态与真实 SQLite 锁", () => {

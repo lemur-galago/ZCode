@@ -54,6 +54,14 @@ import {
   createTestProviderRegistry,
 } from "./helpers/registry-backed-test-app.js";
 
+// Local patch (windows-workspace-tests): a process that ran in a test directory (git for the
+// project context, the shell) keeps it as its working directory until the host has finished
+// tearing it down, which outlives the exit the test awaited, and Windows refuses to remove such a
+// directory with EBUSY. The retries are what Node offers for exactly this case.
+async function removeTestRoot(path: string): Promise<void> {
+  await rm(path, { force: true, maxRetries: 20, recursive: true, retryDelay: 50 });
+}
+
 describe("session persistence", () => {
   // ZCT-2109847556412547072：deferred 会话首条消息前切模，真实 SQLite 外键拒绝 entry 写入；
   // 首次持久化必须以最新选择补写，且该已知时序不能以 warn 进入生产日志。
@@ -144,7 +152,7 @@ describe("session persistence", () => {
         ]);
       } finally {
         store.close();
-        await rm(tempRoot, { recursive: true, force: true });
+        await removeTestRoot(tempRoot);
       }
     },
   );
@@ -291,7 +299,7 @@ describe("session persistence", () => {
       await expect(readFile(rebuiltVideo.path)).resolves.toEqual(Buffer.from(videoBytes));
     } finally {
       sessionStore.close();
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -440,7 +448,7 @@ describe("session persistence", () => {
     } finally {
       await app?.close?.();
       store.close();
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -529,7 +537,7 @@ describe("session persistence", () => {
     } finally {
       await app?.close?.();
       store.close();
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -605,7 +613,7 @@ describe("session persistence", () => {
     } finally {
       await app?.close?.();
       store.close();
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -702,7 +710,7 @@ describe("session persistence", () => {
     } finally {
       await app?.close?.();
       store.close();
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -847,7 +855,7 @@ describe("session persistence", () => {
       expect(firstRequest).not.toContain("Respond in zh-CN");
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -890,7 +898,7 @@ describe("session persistence", () => {
       expect(session?.version).toBe("9.8.7");
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -984,7 +992,7 @@ describe("session persistence", () => {
       });
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1114,7 +1122,7 @@ describe("session persistence", () => {
       });
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1166,7 +1174,7 @@ describe("session persistence", () => {
       expect(app.runtime.getSessionShellSelection()).toEqual(hostSelection);
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1252,7 +1260,7 @@ describe("session persistence", () => {
       });
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1325,7 +1333,7 @@ describe("session persistence", () => {
       }
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1397,11 +1405,15 @@ describe("session persistence", () => {
       );
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
-  it("initializes the Bash shell before direct expert workflow child sessions", async () => {
+  // Local patch (windows-workspace-tests): the fixture is a shell script found through PATH,
+  // which the shell resolution of a Windows host does not look for - it takes Git Bash or cmd.
+  it.skipIf(process.platform === "win32")(
+    "initializes the Bash shell before direct expert workflow child sessions",
+    async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-bootstrap-workflow-shell-"));
     const configPath = join(tempRoot, "config.json");
     const shellDir = join(tempRoot, "bin");
@@ -1475,7 +1487,7 @@ describe("session persistence", () => {
       expect(providerText).not.toContain("- Shell: fish");
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1558,7 +1570,7 @@ describe("session persistence", () => {
         status: "completed",
       });
     } finally {
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1577,7 +1589,7 @@ describe("session persistence", () => {
       expect(latest).toBeNull();
       expect((await stat(dbPath)).isFile()).toBe(true);
     } finally {
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1610,7 +1622,7 @@ describe("session persistence", () => {
         }),
       ).rejects.toThrow(/SQLite migration checksum mismatch for 0001_base_session_store/);
     } finally {
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1648,7 +1660,7 @@ describe("session persistence", () => {
       expect(states.at(-1)).toMatchObject({ phase: "failed", errorCode: "checksum_mismatch" });
       expect(states.some((state) => state.phase === "ready")).toBe(false);
     } finally {
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1683,7 +1695,7 @@ describe("session persistence", () => {
       expect(retentionScheduledIndex).toBeGreaterThan(startupCompletedIndex);
       expect(readStorageStartupStates(output.output()).at(-1)).toMatchObject({ phase: "ready" });
     } finally {
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1721,7 +1733,7 @@ describe("session persistence", () => {
       expect(logEntries.some((entry) => entry.event === "model.sdk.warning")).toBe(true);
     } finally {
       (globalThis as AiSdkWarningGlobal).AI_SDK_LOG_WARNINGS = originalWarningLogger;
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1791,7 +1803,7 @@ describe("session persistence", () => {
       expect(capturedMetaUser).toContain("project-rule-314");
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -1917,7 +1929,7 @@ describe("session persistence", () => {
       expect(toolResultPayload.result.truncated).toBe(true);
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -2137,7 +2149,7 @@ describe("session persistence", () => {
       expect(liveEventTypes).toHaveLength(firstEventCount);
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -2200,15 +2212,21 @@ describe("session persistence", () => {
       ]);
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
-  it("keeps sendInput(auto) queued until the command layer promotes it", async () => {
+  // Local patch (windows-workspace-tests): not a Windows difference. This test pinned the upstream
+  // behaviour that the fork's patch 09 (terminal-steer-queue-delivery) replaced on purpose: an
+  // "auto" input that arrives during a busy turn is admitted as an inline guide and drained at the
+  // next model-step boundary (core prompt-admission.ts), instead of waiting for a promotion that
+  // the bare app never performs. The test pins that behaviour now.
+  it("steers sendInput(auto) into the busy turn as an inline guide drained at the next model step", async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-send-input-steer-"));
     const modelStarted = deferred();
     const finishFirstModel = deferred();
     const liveEventTypes: string[] = [];
+    const steerQueuedDeliveries: unknown[] = [];
     let modelCallCount = 0;
     let secondRequestMessages: Array<{ content: string; role: string }> = [];
 
@@ -2256,6 +2274,11 @@ describe("session persistence", () => {
       const pendingTurn = app.submitPrompt("first prompt", {
         onEvent: (event) => {
           liveEventTypes.push(event.type);
+          if (event.type === SessionEventType.TurnSteerQueued) {
+            steerQueuedDeliveries.push(
+              (event.payload as unknown as { delivery?: unknown }).delivery,
+            );
+          }
         },
       });
       await modelStarted.promise;
@@ -2268,12 +2291,16 @@ describe("session persistence", () => {
         kind: "queued",
         queueLength: 1,
       });
-      expect(result.response).toBe("first answer");
-      expect(secondRequestMessages).toEqual([]);
+      expect(steerQueuedDeliveries).toEqual(["guide"]);
       expect(liveEventTypes).toContain(SessionEventType.TurnSteerQueued);
-      expect(liveEventTypes).not.toContain(SessionEventType.TurnSteerDrained);
+      expect(liveEventTypes).toContain(SessionEventType.TurnSteerDrained);
+      // The turn goes on with the steered input: the second request carries it, and its answer is
+      // the one the turn returns.
+      expect(secondRequestMessages.at(-1)).toMatchObject({ role: "user" });
+      expect(JSON.stringify(secondRequestMessages.at(-1))).toContain("queued through app");
+      expect(result.response).toBe("second answer");
     } finally {
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -2347,7 +2374,7 @@ describe("session persistence", () => {
       await pendingTurn;
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -2396,8 +2423,8 @@ describe("session persistence", () => {
         await restoredApp.close?.();
       } finally {
         store.close();
-        await rm(tempRoot, { recursive: true, force: true });
-        await rm(otherRoot, { recursive: true, force: true });
+        await removeTestRoot(tempRoot);
+        await removeTestRoot(otherRoot);
       }
     },
   );
@@ -2472,7 +2499,7 @@ describe("session persistence", () => {
       await resumedApp.close?.();
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -2705,7 +2732,11 @@ describe("session persistence", () => {
     }
   });
 
-  it("initializes the Bash shell before direct app prompt submission", async () => {
+  // Local patch (windows-workspace-tests): the fixture is a shell script found through PATH, which
+  // the shell resolution of a Windows host does not look for - it takes Git Bash or cmd.
+  it.skipIf(process.platform === "win32")(
+    "initializes the Bash shell before direct app prompt submission",
+    async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-direct-shell-snapshot-"));
     const shellDir = join(tempRoot, "bin");
     const zshPath = join(shellDir, "zsh");
@@ -2752,11 +2783,15 @@ describe("session persistence", () => {
       expect(providerText).not.toContain("- Shell: fish");
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
-  it("uses the latest Bash shell on a direct app resume and announces the change", async () => {
+  // Local patch (windows-workspace-tests): the first shell of the fixture is a script found
+  // through PATH, which the shell resolution of a Windows host does not look for.
+  it.skipIf(process.platform === "win32")(
+    "uses the latest Bash shell on a direct app resume and announces the change",
+    async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-direct-resume-shell-snapshot-"));
     const oldShellDir = join(tempRoot, "old-bin");
     const newShellDir = join(tempRoot, "new-bin");
@@ -2854,7 +2889,7 @@ describe("session persistence", () => {
       expect(providerText).not.toContain("The Bash tool shell is");
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -2931,7 +2966,7 @@ describe("session persistence", () => {
       ]);
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -3046,7 +3081,7 @@ describe("session persistence", () => {
       expect(providerText).not.toContain("def456 second commit");
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      await removeTestRoot(tempRoot);
     }
   });
 });

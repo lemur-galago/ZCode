@@ -19,12 +19,25 @@ describe("旧 Session 当前选择的单次迁移", () => {
   let root: string;
   let store: Awaited<ReturnType<typeof createSqliteSessionStore>>;
   let db: DatabaseSync;
-  let opened = false;
+  // Local patch (windows-workspace-tests): two stores are open at once when a concurrent
+  // migrate replaces `store` before the other one has resolved, and the replaced one was never
+  // closed. POSIX unlinks the files of an open database all the same; Windows refuses it with
+  // EBUSY when the directory is removed. Every store that is still open is tracked and closed.
+  const openStores = new Set<Awaited<ReturnType<typeof createSqliteSessionStore>>>();
+  const open = async (): Promise<Awaited<ReturnType<typeof createSqliteSessionStore>>> => {
+    const created = await createSqliteSessionStore({
+      dbPath: join(root, "session.sqlite"),
+    });
+    openStores.add(created);
+    return created;
+  };
+  const close = (target: Awaited<ReturnType<typeof createSqliteSessionStore>>): void => {
+    if (openStores.delete(target)) target.close();
+  };
   beforeEach(async () => {
     root = await mkdtemp(join(tmpdir(), "zcode-selection-migration-"));
     const dbPath = join(root, "session.sqlite");
-    store = await createSqliteSessionStore({ dbPath });
-    opened = true;
+    store = await open();
     db = new DatabaseSync(dbPath);
     await store.createSession({
       id: sessionID,
@@ -38,14 +51,13 @@ describe("旧 Session 当前选择的单次迁移", () => {
     db.prepare("DELETE FROM schema_migration WHERE id = ?").run("0020_provider_model_selection");
   });
   const migrate = async (_input: { sessionID: typeof sessionID }) => {
-    if (opened) store.close();
-    opened = false;
-    store = await createSqliteSessionStore({ dbPath: join(root, "session.sqlite") });
-    opened = true;
+    close(store);
+    store = await open();
   };
   afterEach(async () => {
     db.close();
-    if (opened) store.close();
+    for (const target of openStores) target.close();
+    openStores.clear();
     await rm(root, { recursive: true, force: true });
   });
   const entry = async (data: unknown) =>
@@ -224,8 +236,8 @@ describe("旧 Session 当前选择的单次迁移", () => {
         };
       };
       expect(oldReader(rawEntry())).toEqual(oldReader(legacy));
-      store.close();
-      store = await createSqliteSessionStore({ dbPath: join(root, "session.sqlite") });
+      close(store);
+      store = await open();
       expect(await read()).toEqual(next);
     },
   );
@@ -248,8 +260,8 @@ describe("旧 Session 当前选择的单次迁移", () => {
       oldMessage();
       await migrate({ sessionID });
       await entry(selection);
-      store.close();
-      store = await createSqliteSessionStore({ dbPath: join(root, "session.sqlite") });
+      close(store);
+      store = await open();
       await migrate({ sessionID });
       expect(rawEntry()).toEqual({ ...legacy, modelSelection: selection });
       expect(await read()).toEqual(selection);

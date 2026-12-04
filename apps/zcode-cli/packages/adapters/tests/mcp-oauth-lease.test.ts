@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createSharedZCodeCredentialStore } from "../src/auth/shared-credentials.js";
 import {
@@ -74,7 +74,9 @@ describe("MCP OAuth authorization lease", () => {
 
     // credential key prefix 形如 `mcp:oauth:<hash>`；冒号在 Windows 文件名中非法，
     // 直接拼进锁路径会让整个授权流程在 Windows 上失败。
-    expect(leasePath).not.toContain(":");
+    // Local patch (windows-workspace-tests): check basename rather than the full path
+    // because a Windows absolute path legitimately contains a colon in the drive prefix.
+    expect(basename(leasePath)).not.toContain(":");
     expect(leasePath.endsWith(".authz")).toBe(true);
   });
 

@@ -2015,15 +2015,24 @@ describe("createMcpAdapter", () => {
     });
 
     const options = capturedStdioOptions[0] as { env?: Record<string, string> };
+    // Local patch (windows-workspace-tests): environment names are case-insensitive on Windows and
+    // the product keeps one spelling of every proxy variable there, the lower-case one; the
+    // upper-case spelling exists on POSIX hosts only.
+    const upperCaseProxyEnv =
+      process.platform === "win32"
+        ? {}
+        : {
+            ALL_PROXY: "http://127.0.0.1:8888",
+            HTTPS_PROXY: "http://127.0.0.1:8888",
+            HTTP_PROXY: "http://127.0.0.1:8888",
+            NO_PROXY: "localhost,127.0.0.1",
+          };
     expect(options.env).toMatchObject({
-      ALL_PROXY: "http://127.0.0.1:8888",
+      ...upperCaseProxyEnv,
       CURL_CA_BUNDLE: "/tmp/root-ca.pem",
       GIT_SSL_CAINFO: "/tmp/root-ca.pem",
-      HTTPS_PROXY: "http://127.0.0.1:8888",
-      HTTP_PROXY: "http://127.0.0.1:8888",
       MCP_TOKEN: "secret",
       NODE_EXTRA_CA_CERTS: "/tmp/root-ca.pem",
-      NO_PROXY: "localhost,127.0.0.1",
       // MCP 会补齐 Node 目录；本测试使用已含 Node 的 PATH，避免依赖测试机的 /bin。
       PATH: dirname(process.execPath),
       REQUESTS_CA_BUNDLE: "/tmp/root-ca.pem",

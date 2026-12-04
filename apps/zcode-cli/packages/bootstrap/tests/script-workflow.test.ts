@@ -18,6 +18,14 @@ import { runScriptWorkflowChild } from "../src/app/script-workflow-process.js";
 import { createScriptWorkflowToolPort } from "../src/app/script-workflow-tool-port.js";
 import { createApiKeyProviderConfig } from "./provider-config-fixtures.js";
 
+// Local patch (windows-workspace-tests): a process that ran in a test directory (git for the
+// project context, the shell) keeps it as its working directory until the host has finished
+// tearing it down, which outlives the exit the test awaited, and Windows refuses to remove such a
+// directory with EBUSY. The retries are what Node offers for exactly this case.
+async function removeTestRoot(path: string): Promise<void> {
+  await rm(path, { force: true, maxRetries: 20, recursive: true, retryDelay: 50 });
+}
+
 describe("script workflow runtime", () => {
   it("extracts workflow meta and runs a body in a child process", async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-script-workflow-"));
@@ -64,7 +72,7 @@ describe("script workflow runtime", () => {
       expect(result.value).toEqual({ ok: true });
       expect(events).toEqual(["phase", "log"]);
     } finally {
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -117,7 +125,7 @@ describe("script workflow runtime", () => {
         scriptPath: result.scriptPath,
       });
     } finally {
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -167,7 +175,7 @@ describe("script workflow runtime", () => {
       expect(result.scriptPath).not.toBe(sourcePath);
       expect(await readFile(result.scriptPath!, "utf8")).toContain("review");
     } finally {
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -241,11 +249,15 @@ describe("script workflow runtime", () => {
       });
     } finally {
       runMayFinish.resolve();
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
-  it("persists child sessions before linking workflow activities", async () => {
+  // Local patch (windows-workspace-tests): the fixture is a shell script found through PATH, which
+  // the shell resolution of a Windows host does not look for - it takes Git Bash or cmd.
+  it.skipIf(process.platform === "win32")(
+    "persists child sessions before linking workflow activities",
+    async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-workflow-child-session-"));
     const workflowDir = join(tempRoot, ".zcode", "workflows");
     const shellDir = join(tempRoot, "bin");
@@ -329,7 +341,7 @@ describe("script workflow runtime", () => {
       expect(providerText).not.toContain("- Shell: fish");
     } finally {
       store.close();
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -384,7 +396,7 @@ describe("script workflow runtime", () => {
       cleanup.resolve();
       await app.close?.();
       store.close();
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -438,7 +450,7 @@ describe("script workflow runtime", () => {
       await app.close?.();
     } finally {
       store.close();
-      await rm(tempRoot, { force: true, recursive: true });
+      await removeTestRoot(tempRoot);
     }
   });
 });
@@ -612,7 +624,7 @@ it("workflow child shutdown waits for in-flight agent request cleanup", async ()
   } finally {
     finish();
     await running.catch(() => undefined);
-    await rm(root, { recursive: true, force: true });
+    await removeTestRoot(root);
   }
 });
 
@@ -661,6 +673,6 @@ it("legacy workflow keeps a successful activity when child cleanup fails, then r
   } finally {
     spy.mockRestore();
     store.close();
-    await rm(root, { recursive: true, force: true });
+    await removeTestRoot(root);
   }
 });

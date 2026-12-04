@@ -34,7 +34,9 @@ const { startScriptedProvider, stopScriptedProvider, writeScriptedCaptureFile } 
   providerModule.href
 );
 const cliEntry = fileURLToPath(new URL("../../../cli/src/main.ts", import.meta.url));
-const tsxLoader = fileURLToPath(import.meta.resolve("tsx"));
+// Local patch (windows-workspace-tests): --import takes a specifier, and an absolute path of Windows
+// is not one - its drive letter reads as the scheme of a URL. The file URL is one on every platform.
+const tsxLoader = import.meta.resolve("tsx");
 const MODEL = "session-control-fixture";
 const ACTOR = "SCT_ACTOR: exercise the standalone session tools";
 const FIRST = "SCT_FIRST: preserve this stable boundary";

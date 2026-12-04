@@ -12,7 +12,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, win32 } from "node:path";
+import { dirname, join, resolve, win32 } from "node:path";
 import { execFileSync } from "node:child_process";
 import iconv from "iconv-lite";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -77,6 +77,11 @@ function commandExists(command: string): command is string {
   } catch {
     return false;
   }
+}
+
+/** Single-quoted for a POSIX shell; the fixture uses it to put a path on PATH. */
+function shellQuoteForFixture(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 type BashBackgroundLifecycleCapableAdapter = NodeExecutionAdapter & {
@@ -1351,15 +1356,19 @@ describe("NodeExecutionAdapter", () => {
 
   it("captures final cwd for successful foreground shell commands when requested", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-exec-cwd-"));
-    const child = join(root, " child with spaces ");
+    const child = join(root, process.platform === "win32" ? "child with spaces" : " child with spaces ");
     await mkdir(child);
+    // Local patch (windows-workspace-tests): a generic shell command goes to cmd.exe on Windows,
+    // which takes the native path in plain double quotes (JSON quoting doubles the backslashes) and
+    // cannot change to a directory whose name ends with a space; the spaces inside the name stay.
+    const quotedChild = process.platform === "win32" ? `"${child}"` : JSON.stringify(child);
 
     try {
       const adapter = new NodeExecutionAdapter();
       const result = await adapter.run({
         command: {
           mode: "shell",
-          command: `cd ${JSON.stringify(child)}`,
+          command: `cd ${quotedChild}`,
         },
         cwd: root,
         captureCwdAfterSuccess: true,
@@ -2277,9 +2286,11 @@ describe("NodeExecutionAdapter", () => {
       mode: "shell",
     });
     expect(windowsPlan.command.command).toContain("cd C:\\repo");
-    expect(windowsPlan.command.command).toContain('set "__zcode_status=%ERRORLEVEL%"');
-    expect(windowsPlan.command.command).toContain('if "%__zcode_status%"=="0" cd > "');
-    expect(windowsPlan.command.command).toContain("exit /b %__zcode_status%");
+    // Local patch (windows-workspace-tests): cmd.exe /c runs only the first line of its command, so
+    // the wrapper is one line: the directory is written only after a successful command.
+    expect(windowsPlan.command.command).toContain(" && (cd > \"");
+    expect(windowsPlan.command.command).toContain('" || ver >nul)');
+    expect(windowsPlan.command.command).not.toMatch(/[\r\n]/u);
   });
 
   it("does not create a cwd capture wrapper for argv commands", () => {
@@ -2339,7 +2350,9 @@ describe("NodeExecutionAdapter", () => {
     expect(plan.command.mode).toBe("shell");
     if (plan.command.mode === "shell") {
       expect(plan.command.command).toContain("__zcode_status=$?");
-      expect(plan.command.command).toContain("pwd -P >");
+      // Local patch (windows-workspace-tests): Git Bash prints the Windows form of its directory
+      // itself, so a directory under %TEMP% (its /tmp mount) is captured as well.
+      expect(plan.command.command).toContain("(pwd -W 2>/dev/null || pwd -P) >");
       expect(plan.command.command).not.toContain("%ERRORLEVEL%");
     }
   });
@@ -3608,8 +3621,11 @@ describe("NodeExecutionAdapter", () => {
       prepareChildSpawn: (request: unknown) => Promise<unknown>;
     };
     const originalPrepare = internals.prepareChildSpawn.bind(adapter);
+    // Local patch (windows-workspace-tests): starting a process takes longer on Windows, so both
+    // delays are scaled there; the relation between them is what the test is about.
+    const [prepareDelayMs, timeoutMs] = process.platform === "win32" ? [2000, 1000] : [150, 60];
     internals.prepareChildSpawn = async (request: unknown) => {
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      await new Promise((resolve) => setTimeout(resolve, prepareDelayMs));
       return originalPrepare(request);
     };
 
@@ -3619,7 +3635,7 @@ describe("NodeExecutionAdapter", () => {
         file: process.execPath,
         args: ["-e", "process.exit(0)"],
       },
-      timeoutMs: 60,
+      timeoutMs,
     });
 
     expect(result.status).toBe("completed");
@@ -4393,6 +4409,15 @@ describe("NodeExecutionAdapter", () => {
     "settles the background task at root exit before late descendant output",
     async () => {
       const bashPath = POSIX_BASH_PATH ?? WINDOWS_GIT_BASH_PATH!;
+      // Local patch (windows-workspace-tests): the fixture forces the posix dialect onto Git Bash:
+      // neither a login shell nor the git-bash dialect then puts Git's own tools on PATH, and started
+      // from PowerShell they are not on it (`sleep` is not found). The fixture adds them itself.
+      const gitBashToolsPath =
+        process.platform === "win32"
+          ? `export PATH=${shellQuoteForFixture(
+              windowsPathToGitBashPath(resolve(dirname(bashPath), "..", "usr", "bin")),
+            )}:"$PATH"\n`
+          : "";
       const outputRootDir = await mkdtemp(join(tmpdir(), "zcode-exec-bash-descendant-progress-"));
       const adapter = new NodeExecutionAdapter({
         outputRootDir,
@@ -4406,7 +4431,7 @@ describe("NodeExecutionAdapter", () => {
           {
             command: {
               mode: "shell",
-              command: "(sleep 0.5; printf late) & printf early",
+              command: `${gitBashToolsPath}(sleep 0.5; printf late) & printf early`,
               shellProfile: "posix-bash",
               shellOverride: {
                 dialect: "posix",
@@ -4956,12 +4981,18 @@ describe("NodeExecutionAdapter", () => {
     const child = join(root, "child");
     await mkdir(child);
     const adapter = new NodeExecutionAdapter();
+    // Local patch (windows-workspace-tests): a generic shell command goes to cmd.exe on Windows and
+    // takes cmd syntax there; the interpreter of the run prints `bg` exactly, without a line ending.
+    const backgroundCommand =
+      process.platform === "win32"
+        ? `cd /d "${child}" & "${process.execPath}" -e "process.stdout.write('bg')"`
+        : `cd ${JSON.stringify(child)}; printf bg`;
 
     try {
       const started = await adapter.start({
         command: {
           mode: "shell",
-          command: `cd ${JSON.stringify(child)}; printf bg`,
+          command: backgroundCommand,
         },
         cwd: root,
         captureCwdAfterSuccess: true,

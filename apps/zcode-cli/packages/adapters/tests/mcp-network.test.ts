@@ -22,7 +22,10 @@ describe("MCP stdio environment", () => {
 
   it("preserves an existing PATH when another executable node is already available", async () => {
     const root = await mkdtemp(join(tmpdir(), "zcode-mcp-node-path-"));
-    const nodePath = join(root, "node");
+    // Local patch (windows-workspace-tests): the product looks for `node` on POSIX and for
+    // `node.exe` on win32; a bare file called `node` is not an executable node there, so the
+    // fake is named as the product searches on the host.
+    const nodePath = join(root, process.platform === "win32" ? "node.exe" : "node");
     try {
       await writeFile(nodePath, "#!/bin/sh\nexit 0\n");
       await chmod(nodePath, 0o755);

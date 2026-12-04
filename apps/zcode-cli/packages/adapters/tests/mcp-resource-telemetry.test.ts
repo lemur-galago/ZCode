@@ -3,7 +3,8 @@ import { once } from "node:events";
 import type { ZCodeMcpResourceSample } from "@zcode/shared";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMcpTelemetryTracker } from "../src/mcp/telemetry.js";
-import type { ProcessProbe } from "../src/device/process-probe.js";
+import { createProcessProbe, type ProcessProbe } from "../src/device/process-probe.js";
+import { defaultProbeExecFile } from "../src/device/process-probe-shared.js";
 
 afterEach(() => vi.useRealTimers());
 
@@ -202,10 +203,25 @@ describe("MCP 五分钟资源采样", () => {
       { stdio: ["ignore", "ignore", "ignore", "ipc"] },
     );
     const batches: ZCodeMcpResourceSample[][] = [];
+    // Local patch (windows-workspace-tests): a sample is bound to one second in the product, and
+    // the tests above hold the probe to it. This one is about the path itself, and on Windows the
+    // path starts with a `tasklist` run over every process of the machine: about a second when the
+    // machine is idle, more under a parallel test run, so the real probe reported no sample in
+    // most windows and the test failed at random. The probe stays the real one; only its command
+    // and the race that bounds it are given room. The other platforms are as they were.
+    const probe =
+      process.platform === "win32"
+        ? createProcessProbe({
+            execFile: (file, args, options) =>
+              defaultProbeExecFile(file, args, { ...options, timeout: 15_000 }),
+          })
+        : undefined;
+    if (probe) vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     const tracker = createMcpTelemetryTracker({
       idSalt: "runtime-smoke",
       onEvent: vi.fn(),
       onResourceSamples: (samples) => batches.push(samples),
+      processProbe: probe,
     });
     try {
       await once(child, "message");
@@ -226,6 +242,7 @@ describe("MCP 五分钟资源采样", () => {
       expect(batches[1]?.[0]?.rssKbTotal).toBeGreaterThan(0);
       if (process.platform !== "win32") expect(batches[1]?.[0]?.cpuTimeMsDelta).toBeGreaterThan(0);
     } finally {
+      vi.useRealTimers();
       tracker.stop();
       const exited = once(child, "exit");
       child.kill();

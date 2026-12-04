@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { resolve } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { McpConfigurationSnapshot, McpServerConfig } from "@zcode/contracts";
 import { createMcpConfigurationLoader } from "../src/mcp/config-loader.js";
@@ -10,7 +11,10 @@ import {
 
 // 进程内共享配置源：同一 key 只有一组 watcher，一次写入的事件突发只读一次盘。
 const CONFIG_PATH = "/workspace/config.json";
-const PLUGIN_MANIFEST = "/workspace/plugin/.zcode-plugin/plugin.json";
+// Local patch (windows-workspace-tests): the product joins the manifest onto the plugin root with
+// onto its plugin root with the host path API (an absolute path on Windows), and the virtual
+// file system below answers exact paths only.
+const PLUGIN_MANIFEST = resolve("/workspace/plugin", ".zcode-plugin", "plugin.json");
 
 const state = vi.hoisted(() => ({
   files: new Map<string, string>(),

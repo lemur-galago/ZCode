@@ -23,7 +23,9 @@ const { startScriptedProvider, stopScriptedProvider, writeScriptedCaptureFile } 
 );
 const repoRoot = fileURLToPath(new URL("../../../../../../", import.meta.url));
 const cliEntry = fileURLToPath(new URL("../../../cli/src/main.ts", import.meta.url));
-const tsxLoader = fileURLToPath(import.meta.resolve("tsx"));
+// Local patch (windows-workspace-tests): --import takes a specifier, and an absolute path of Windows
+// is not one - its drive letter reads as the scheme of a URL. The file URL is one on every platform.
+const tsxLoader = import.meta.resolve("tsx");
 
 // 伪终端与终端模拟器借用桌面/界面包已声明的依赖，不给 bootstrap 新增原生依赖。
 type Pty = {

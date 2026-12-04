@@ -341,7 +341,10 @@ describe("a run that reported 65,536 items", () => {
 
     // 快照 256 + 冷回放 64 + GetWorkflowRun 64；产物清单与修订导入一条不读。
     expect(counted.items()).toBe(256 + 64 + 64);
-  }, 120_000);
+    // Local patch (windows-workspace-tests): the fixture inserts 65,536 journal rows, each in a
+    // transaction of its own; a commit costs far more on a Windows disk than on the hosts the
+    // budget was written for, so the budget is scaled there. The reads under test do not change.
+  }, process.platform === "win32" ? 600_000 : 120_000);
 });
 
 describe("report item size: 1 MiB items stay out of JavaScript except where they are shown", () => {

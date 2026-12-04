@@ -8,7 +8,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createConfig } from "@zcode/adapters/config";
+import { createConfig, normalizePluginConfigPathForComparison } from "@zcode/adapters/config";
 import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "@zcode/shared";
 import { ZCODE_PLUGIN_HOST_COMMAND } from "@zcode/contracts";
 import type { Logger, PluginDiscoverRequest } from "@zcode/contracts";
@@ -1924,7 +1924,11 @@ describe("ZCode plugins", () => {
       process.argv[1] = join(entryRoot, "zcode.cjs");
       await resolveOfficialPluginRoots({ storageRoot: pluginStorageRoot });
 
-      expect((await stat(join(targetRoot, "hooks", "run-hook.cmd"))).mode & 0o111).not.toBe(0);
+      // Local patch (windows-workspace-tests): a Windows host keeps no executable bit, so the
+      // mode that the seed restores can only be seen elsewhere.
+      if (process.platform !== "win32") {
+        expect((await stat(join(targetRoot, "hooks", "run-hook.cmd"))).mode & 0o111).not.toBe(0);
+      }
     } finally {
       process.argv[1] = originalEntrypoint;
       await rm(root, { force: true, recursive: true });
@@ -2041,16 +2045,11 @@ describe("ZCode plugins", () => {
         },
       });
       expect(server?.args?.at(-2)).toBe(ZCODE_PLUGIN_HOST_COMMAND);
+      // Local patch (windows-workspace-tests): the product substitutes the plugin root into the
+      // argument template of the manifest; the separators after the root stay those of the
+      // template, so the expectation repeats the substitution instead of joining.
       expect(server?.args?.at(-1)).toContain(
-        join(
-          "cache",
-          "zcode-plugins-official",
-          "ios-simulator",
-          "0.1.0",
-          "dist",
-          "mcp",
-          "server.js",
-        ),
+        `${join("cache", "zcode-plugins-official", "ios-simulator", "0.1.0")}/dist/mcp/server.js`,
       );
       await expect(
         readFile(
@@ -2139,15 +2138,7 @@ describe("ZCode plugins", () => {
       }
       expect(server?.args?.at(-2)).toBe(ZCODE_PLUGIN_HOST_COMMAND);
       expect(server?.args?.at(-1)).toContain(
-        join(
-          "cache",
-          "zcode-plugins-official",
-          "android-emulator",
-          "0.1.3",
-          "dist",
-          "mcp",
-          "server.js",
-        ),
+        `${join("cache", "zcode-plugins-official", "android-emulator", "0.1.3")}/dist/mcp/server.js`,
       );
       expect(existsSync(join(expectedRoot, ".zcode-plugin-seed.json"))).toBe(true);
       expect(existsSync(join(expectedRoot, "dist", "mcp", "server.js"))).toBe(
@@ -2282,9 +2273,11 @@ describe("ZCode plugins", () => {
       expect(workspaceConfig.plugins?.options?.[pluginId]?.token).toBeUndefined();
       expect(workspaceConfig.plugins?.options?.[pluginId]?.region).toBeUndefined();
       expect(
-        JSON.parse(await readFile(join(root, "plugin-secrets.json"), "utf8")).workspaces[root][
-          pluginId
-        ],
+        // Local patch (windows-workspace-tests): a workspace is keyed in the private file by its
+        // comparison key, which the product builds with the rules of the host.
+        JSON.parse(await readFile(join(root, "plugin-secrets.json"), "utf8")).workspaces[
+          normalizePluginConfigPathForComparison(root)
+        ][pluginId],
       ).toEqual({ region: "eu-west-1" });
     } finally {
       await rm(root, { force: true, recursive: true });

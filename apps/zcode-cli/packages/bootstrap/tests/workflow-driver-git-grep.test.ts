@@ -18,6 +18,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { resolve } from "node:path";
 import type {
   ExecutionPort,
   ExecutionRequest,
@@ -779,7 +780,10 @@ describe("files.glob world read", () => {
   it("maps the port's mtime-ordered absolute paths to lexicographic workspace-relative", async () => {
     const { driver, globRequests } = makeDriver({
       // 端口按 mtime 降序、绝对/相对混合（真适配器给绝对路径；形状归一是 driver 的事）。
-      glob: ["/ws/src/z.ts", "/ws/a.ts", "src/m.ts"],
+      // Local patch (windows-workspace-tests): the real adapter builds its absolute paths with the
+      // host path API, so the absolute ones are resolved from the workspace root rather than
+      // spelled out with forward slashes. The workspace-relative result is the same on every host.
+      glob: [resolve(CWD, "src/z.ts"), resolve(CWD, "a.ts"), "src/m.ts"],
     });
     await expect(driver.executeWorldRead("glob", ["**/*.ts"])).resolves.toEqual([
       "a.ts",
@@ -830,10 +834,12 @@ describe("files.grep world read", () => {
   it("maps port entries to workspace-relative {path, line, text}", async () => {
     const { driver, grepRequests } = makeDriver({
       grep: [
-        { path: "/ws/src/a.ts", lineNumber: 12, text: "// TODO: fix" },
+        // Local patch (windows-workspace-tests): as with files.glob, the real adapter returns
+        // native absolute paths, so the absolute entries are resolved from the workspace root.
+        { path: resolve(CWD, "src/a.ts"), lineNumber: 12, text: "// TODO: fix" },
         { path: "src/b.ts", lineNumber: 3, text: "// TODO: later" },
         // 端口在别的 outputMode 下会产出没有行号的条目；那不是一条内容命中。
-        { path: "/ws/src/c.ts", count: 4 },
+        { path: resolve(CWD, "src/c.ts"), count: 4 },
       ],
     });
     await expect(driver.executeWorldRead("grep", ["TODO", "*.ts"])).resolves.toEqual([
@@ -960,7 +966,9 @@ describe("files.read — workspace containment", () => {
   it("resolves a legitimate nested path against the workspace", async () => {
     const { driver, readPaths } = makeDriver({});
     await expect(driver.executeWorldRead("read", ["sub/nested/a.ts"])).resolves.toBe("body");
-    expect(readPaths).toEqual([`${CWD}/sub/nested/a.ts`]);
+    // Local patch (windows-workspace-tests): the path handed to the port is the argument resolved
+    // with the host path API, so the expectation is resolved the same way.
+    expect(readPaths).toEqual([resolve(CWD, "sub/nested/a.ts")]);
   });
 
   it("rejects a path that escapes the workspace with ..", async () => {

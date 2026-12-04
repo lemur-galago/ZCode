@@ -22,7 +22,14 @@ export function resolveDefaultOutputRootDir(processEnv: NodeJS.ProcessEnv = proc
 
 export function isExpectedChildStdinClosureError(error: Error): boolean {
   const code = (error as NodeJS.ErrnoException).code;
-  return code === "EPIPE" || code === "ERR_STREAM_DESTROYED";
+  // Local patch (windows-workspace-tests): a pipe whose reader has gone answers a write with EOF on
+  // Windows, where POSIX answers EPIPE. It is the same closed stdin of the child, and a command that
+  // exited 0 is not a failure because of it.
+  return (
+    code === "EPIPE" ||
+    code === "ERR_STREAM_DESTROYED" ||
+    (process.platform === "win32" && code === "EOF")
+  );
 }
 
 export function isBashMergedOutputRequest(request: ExecutionRequest): boolean {
