@@ -43,7 +43,7 @@ const STATUS_OPTIONS = {
   onStatusCompactMouseDown: () => undefined,
   thoughtLevel: "high",
 };
-const RIGHT_GROUP_AFTER_MEMORY = ["GLM-5.3", " · ", "high", "  ", "45.2K / 1M (5%)", " ", " ↺"];
+const RIGHT_GROUP_AFTER_MEMORY = ["GLM-5.3", " · ", "high", "  ", "45.2K / 1M (5%)", " ", "CMPCT"];
 
 type TextNode = {
   onMouseDown?: (event: { preventDefault: () => void; stopPropagation: () => void }) => void;
@@ -224,12 +224,12 @@ test("drops the memory segment before anything else on a narrow terminal", () =>
       inputActiveStatusRow(COPY, undefined, { ...STATUS_OPTIONS, contentWidth, processMemory: MEMORY }),
     ).map((node) => node.text);
 
-  // 22 cells for the segment, 2 for its gap, 34 for the rest of the group.
-  assert.deepEqual(textsAt(59), ["ram 610M · commit 520M", "  ", ...RIGHT_GROUP_AFTER_MEMORY]);
-  assert.deepEqual(textsAt(58), RIGHT_GROUP_AFTER_MEMORY);
+  // 22 cells for the segment, 2 for its gap, 37 for the rest of the group.
+  assert.deepEqual(textsAt(62), ["ram 610M · commit 520M", "  ", ...RIGHT_GROUP_AFTER_MEMORY]);
+  assert.deepEqual(textsAt(61), RIGHT_GROUP_AFTER_MEMORY);
   // Below that the existing order applies: effort first, then the model.
-  assert.deepEqual(textsAt(40), RIGHT_GROUP_AFTER_MEMORY);
-  assert.deepEqual(textsAt(30), ["GLM-5.3", "  ", "45.2K / 1M (5%)", " ", " ↺"]);
+  assert.deepEqual(textsAt(43), RIGHT_GROUP_AFTER_MEMORY);
+  assert.deepEqual(textsAt(33), ["GLM-5.3", "  ", "45.2K / 1M (5%)", " ", "CMPCT"]);
 });
 
 test("keeps the row unchanged when no memory usage is known", () => {
@@ -248,14 +248,15 @@ test("a notice owns the row while it is shown", () => {
   const nodes = collectTextNodes(
     inputActiveStatusRow(COPY, frame, {
       ...STATUS_OPTIONS,
-      contentWidth: 120,
+      // The compact caption with its gap takes three cells more than the sign did.
+      contentWidth: 123,
       notice,
       onStatusMemoryMouseDown: () => undefined,
       processMemory: MEMORY,
     }),
   );
 
-  // Model, effort and memory give way; the context badge and the compact glyph stay.
+  // Model, effort and memory give way; the context badge and the compact button stay.
   assert.deepEqual(nodes.map((node) => node.text), [
     frame,
     " ",
@@ -266,7 +267,7 @@ test("a notice owns the row while it is shown", () => {
     "  ",
     "45.2K / 1M (5%)",
     " ",
-    " ↺",
+    "CMPCT",
   ]);
   const command = nodes.find((node) => node.text.startsWith("zcode --resume"));
   assert.deepEqual(command?.style, { fg: palette.accent, flexShrink: 0 });
@@ -291,8 +292,8 @@ test("a notice keeps the command whole on a narrow terminal", () => {
   const command = `zcode --resume ${SESSION_ID}`;
   const left = [frame, " ", COPY.input.activeStatusHint];
   const fullNoticeWidth = displayWidth(notice.text ?? "") + 1 + displayWidth(command);
-  // The glyph with its gap takes 3 cells.
-  const rightGroupWidth = 3 + displayWidth("45.2K / 1M (5%)");
+  // The caption with its gap takes 6 cells.
+  const rightGroupWidth = 6 + displayWidth("45.2K / 1M (5%)");
 
   // Everything fits: the notice and the rest of the row.
   assert.deepEqual(textsAt(fullNoticeWidth + 2 + rightGroupWidth), [
@@ -303,7 +304,7 @@ test("a notice keeps the command whole on a narrow terminal", () => {
     "  ",
     "45.2K / 1M (5%)",
     " ",
-    " ↺",
+    "CMPCT",
   ]);
   // The notice no longer fits whole: the right group gives way and the text is
   // shortened; the command is the part worth copying, so it stays whole.

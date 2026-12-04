@@ -481,9 +481,10 @@ export function TuiApp({
     thoughtLevel,
   ]);
 
-  // Local patch (status-compact-button): clicking the compact glyph submits
+  // Local patch (status-compact-button): confirming the compact button submits
   // /compact — identical to typing the command, so busy-turn behaviour (the
-  // sendInput command path) matches the manual flow exactly.
+  // sendInput command path) matches the manual flow exactly. A click which
+  // only arms the button never comes here (useStatusCompactConfirm).
   const submitStatusCompact = useCallback(() => {
     if (subagents.selected || approvalQueue[0]) return;
     void submitValue("/compact");

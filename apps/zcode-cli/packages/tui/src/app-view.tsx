@@ -35,6 +35,9 @@ import { Sidebar } from "./app-sidebar.js";
 import { useSidebarFold } from "./app-sidebar-fold.js";
 // Local patch (sidebar-mouse-resize): the handlers of the left edge.
 import type { SidebarEdge } from "./app-sidebar-resize.js";
+// Local patch (status-compact-confirm): the confirming state of the compact
+// button of the status row.
+import { useStatusCompactConfirm } from "./app-status-compact-confirm.js";
 import {
   type SidebarLayout,
   type SidebarSectionId,
@@ -102,7 +105,8 @@ export function AppView(props: {
   // the model/effort segments in the status row next to the context badge.
   onStatusModelClick?: () => void;
   onStatusEffortClick?: () => void;
-  // Local patch (status-compact-button): click handler for the compact glyph.
+  // Local patch (status-compact-button): the operation of the compact button;
+  // it runs once the click on the button is confirmed.
   onStatusCompactClick?: () => void;
   // Local patch (terminal-steer-send-now): the "send now" button of a row of the queue panel.
   onSendQueuedNow?: (pendingInputId: string) => void;
@@ -207,6 +211,11 @@ export function AppView(props: {
   const queuedDelete = useQueuedInputDelete(
     queuedInputs,
     readOnly ? undefined : props.onDeleteQueued,
+  );
+  // Local patch (status-compact-confirm): the confirming state of the compact
+  // button of the status row. The view owns it, as it does for the queue.
+  const compactConfirm = useStatusCompactConfirm(
+    readOnly ? undefined : props.onStatusCompactClick,
   );
   // Local patch (terminal-queue-fit): the field of the composer and the panel
   // leave each other their rows. The panel is sized from the rows the field
@@ -339,7 +348,13 @@ export function AppView(props: {
               modelSelection: props.modelSelection,
               onStatusModelClick: readOnly ? undefined : props.onStatusModelClick,
               onStatusEffortClick: readOnly ? undefined : props.onStatusEffortClick,
-              onStatusCompactClick: readOnly ? undefined : props.onStatusCompactClick,
+              // Local patch (status-compact-confirm): the click goes to the
+              // confirming state of the view, and the armed state tells which
+              // caption the button draws. Without the operation there is no
+              // button, as before.
+              onStatusCompactClick:
+                readOnly || !props.onStatusCompactClick ? undefined : compactConfirm.click,
+              compactConfirmArmed: compactConfirm.armed,
               // Local patch (terminal-steer-send-now).
               onSendQueuedNow: readOnly ? undefined : props.onSendQueuedNow,
               // Local patch (terminal-queue-delete).
@@ -405,9 +420,13 @@ export function ComposerInputArea(props: {
   // the model/effort segments in the status row next to the context badge.
   onStatusModelClick?: () => void;
   onStatusEffortClick?: () => void;
-  // Local patch (status-compact-button): click handler for the compact glyph
-  // rendered after the context badge, the last segment of the status row.
+  // Local patch (status-compact-button): the compact button rendered after
+  // the context badge, the last segment of the status row. Its click is the
+  // confirming one of the view (useStatusCompactConfirm), and the armed
+  // state tells which caption the button draws.
   onStatusCompactClick?: () => void;
+  // Local patch (status-compact-confirm).
+  compactConfirmArmed?: boolean;
   // Local patch (terminal-steer-send-now): the "send now" button of a row of the queue panel.
   onSendQueuedNow?: (pendingInputId: string) => void;
   // Local patch (terminal-queue-delete): the delete button of a row of the
@@ -562,9 +581,10 @@ export function ComposerInputArea(props: {
       onStatusEffortMouseDown: props.onStatusEffortClick
         ? () => props.onStatusEffortClick?.()
         : undefined,
-      onStatusCompactMouseDown: props.onStatusCompactClick
-        ? () => props.onStatusCompactClick?.()
-        : undefined,
+      // Local patch (status-compact-confirm): the click goes to the confirming
+      // state of the view, which tells the row whether the button is armed.
+      onStatusCompactMouseDown: props.onStatusCompactClick,
+      statusCompactArmed: props.compactConfirmArmed,
       // Local patch (process-memory-indicator).
       notice: props.statusNotice,
       processMemory: props.processMemory,
