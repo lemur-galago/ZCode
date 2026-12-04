@@ -8,6 +8,7 @@ import React, { act } from "react";
 import { inputActiveStatusRow } from "../src/app-input-status.js";
 import { palette } from "../src/app-model.js";
 import { spinnerFrame } from "../src/app-motion.js";
+import { displayWidth } from "../src/app-terminal-width.js";
 import { runTuiWithRenderer } from "../src/tui.js";
 import type { TuiOptions } from "../src/types.js";
 
@@ -16,7 +17,8 @@ import type { TuiOptions } from "../src/types.js";
 
 const COPY = getZCodeCopy("en-US").tui;
 const BADGE = "45.2K / 1M (5%)";
-const GLYPH = "🔄";
+// The sign in the last cell, with a clickable blank before it.
+const GLYPH = " ↺";
 const STATUS_OPTIONS = {
   contextUsage: { contextUsed: 45_231, contextWindow: 1_000_000 },
   model: "zai-api/GLM-5.3",
@@ -90,6 +92,22 @@ test("the compact glyph is the last segment, one cell after the context badge", 
   assert.equal(stopped, 1);
 });
 
+test("the compact glyph is plain text: one narrow code unit per cell, no wide pair", () => {
+  // A wide glyph (an emoji) takes two cells and its second cell is only a
+  // continuation of the first. IDE terminals keep such a pair under special
+  // rules, and with an emoji here "missing glyph" boxes showed at the right
+  // edge of the row and in the column above it in the terminal of IDEA 2026.3
+  // (2026-12-04). The row ends at the edge of the frame, so the glyph must stay
+  // plain text.
+  assert.equal(GLYPH.length, 2);
+  for (const character of GLYPH) {
+    const code = character.codePointAt(0) ?? 0;
+    assert.ok(code <= 0xffff, `an astral character: U+${code.toString(16)}`);
+    assert.equal(displayWidth(character), 1);
+  }
+  assert.equal(GLYPH.trim(), "↺");
+});
+
 test("without a click handler the row has no glyph", () => {
   assert.deepEqual(rowTexts({ ...STATUS_OPTIONS, contentWidth: 120 }), [
     "GLM-5.3",
@@ -157,9 +175,8 @@ test("a rendered row ends with the glyph and only its cells take the click", asy
       await view.renderOnce();
     });
     const row = view.captureCharFrame().split("\n")[0] ?? "";
-    // The glyph is the last cell pair of the row, one cell after the badge. The
-    // second cell of the emoji has no character of its own in the frame, so the
-    // row counts one code unit per cell.
+    // The glyph is the last cell pair of the row, one cell after the badge,
+    // and every cell of the row has exactly one code unit of its own.
     assert.ok(row.endsWith(`${BADGE} ${GLYPH}`), JSON.stringify(row));
     assert.equal(row.length, width);
 
