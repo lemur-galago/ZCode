@@ -54,7 +54,7 @@ export function updateConfig(
   this: AgentRuntimeInternal,
   patch: Pick<
     AgentRuntimeConfig,
-    "mode" | "planEnabled" | "language" | "outputStyle" | "additionalDirectories"
+    "mode" | "planEnabled" | "outputStyle" | "additionalDirectories"
   >,
 ): void {
   if (patch.mode !== undefined || patch.planEnabled !== undefined) {
@@ -70,12 +70,6 @@ export function updateConfig(
   // update when the set changes.
   if (patch.additionalDirectories !== undefined) {
     this.config.additionalDirectories = patch.additionalDirectories;
-  }
-  if (patch.language !== undefined) {
-    this.config.language = patch.language;
-    if (!this.activeTurn) {
-      rebuildContextPrefix(this);
-    }
   }
   if ("outputStyle" in patch) {
     this.config.outputStyle = patch.outputStyle;

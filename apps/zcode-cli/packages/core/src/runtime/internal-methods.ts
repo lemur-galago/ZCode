@@ -75,7 +75,7 @@ export interface AgentRuntimeCoreMethods {
   updateConfig(
     patch: Pick<
       AgentRuntimeConfig,
-      "mode" | "planEnabled" | "language" | "outputStyle" | "additionalDirectories"
+      "mode" | "planEnabled" | "outputStyle" | "additionalDirectories"
     >,
   ): void;
   initializeSessionShellEnvironmentIfNeeded(
