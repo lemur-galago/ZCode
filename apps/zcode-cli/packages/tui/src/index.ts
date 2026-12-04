@@ -24,6 +24,8 @@ export type {
   TuiReadSubagentTranscript,
   TuiSubagentTranscriptSnapshot,
   TuiRegisterPermissionRequester,
+  TuiRemoveQueued,
+  TuiRemoveQueuedResult,
   TuiRequestPermission,
   TuiSelection,
   TuiSelectionItem,

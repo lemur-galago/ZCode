@@ -42,6 +42,8 @@ import {
   type DirectoryPickerGate,
 } from "./app-directory-picker.js";
 import { useSidebarController } from "./app-sidebar-layout.js";
+// Local patch (terminal-queue-delete).
+import { removeQueuedInputs } from "./app-queued-inputs.js";
 import { createSelectionState } from "./app-selection-state.js";
 import { resolveComposerSubmittedText } from "./app-submit-resolver.js";
 import type {
@@ -505,6 +507,26 @@ export function TuiApp({
     else if (result) setStatus("Nothing is running.");
   }, [approvalQueue.length, options.sendQueuedNow, setStatus, subagents.selected]);
 
+  // Local patch (terminal-queue-delete): the delete button of a row of the
+  // queue panel, once its click confirmed the removal (see
+  // useQueuedInputDelete). The runtime drops the queued input of that row; the
+  // other queued inputs keep their places, and the event of the removal takes
+  // the row off the panel - the row is taken off here as well, so that it does
+  // not wait for the event. A refusal is only reported, nothing else changes.
+  const removeQueued = useCallback(async (pendingInputId: string) => {
+    if (subagents.selected || approvalQueue[0] || !options.removeQueued) return;
+    const result = await options.removeQueued(pendingInputId).catch((error: unknown) => {
+      setStatus(
+        `Queued input not removed: ${error instanceof Error ? error.message : String(error)}.`,
+      );
+      return undefined;
+    });
+    if (result?.kind === "removed") {
+      setQueuedInputs((current) => removeQueuedInputs(current, [pendingInputId]));
+      setStatus("Queued input removed.");
+    } else if (result) setStatus("Queued input not removed: it is no longer waiting.");
+  }, [approvalQueue.length, options.removeQueued, setStatus, subagents.selected]);
+
   // Local patch (adddir-command): clicking the ➕ glyph next to the composer
   // folder badge opens the native folder picker (Windows FolderBrowserDialog
   // via powershell -STA); the chosen path is submitted as `/adddir "<path>"`
@@ -690,6 +712,8 @@ export function TuiApp({
     // Local patch (terminal-steer-send-now): the button is drawn only when the
     // host provides the operation.
     onSendQueuedNow: options.sendQueuedNow ? sendQueuedNow : undefined,
+    // Local patch (terminal-queue-delete): the same for the delete button.
+    onDeleteQueued: options.removeQueued ? removeQueued : undefined,
     // Local patch (process-memory-indicator).
     processMemory,
     statusNotice,

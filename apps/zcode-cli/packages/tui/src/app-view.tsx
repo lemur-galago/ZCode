@@ -18,6 +18,8 @@ import { EffortSuggestionPanel } from "./app-effort-suggestion-panel.js";
 import { currentEditorRows, InputPane, type PromptInputEditor } from "./app-input-pane.js";
 import { InputActiveStatus, type StatusNotice } from "./app-input-status.js";
 import type { ProcessMemoryUsage } from "./app-process-memory.js";
+// Local patch (terminal-queue-delete): the confirming state of the delete buttons.
+import { useQueuedInputDelete } from "./app-queued-delete.js";
 import {
   QueuedInputPanel,
   QUEUED_INPUT_WINDOW_MIN_ROWS,
@@ -104,6 +106,8 @@ export function AppView(props: {
   onStatusCompactClick?: () => void;
   // Local patch (terminal-steer-send-now): the "send now" button of a row of the queue panel.
   onSendQueuedNow?: (pendingInputId: string) => void;
+  // Local patch (terminal-queue-delete): the delete button of a row of the queue panel.
+  onDeleteQueued?: (pendingInputId: string) => void;
   // Local patch (process-memory-indicator): the session's memory usage, the
   // notice a click on it shows, and that click handler.
   processMemory?: ProcessMemoryUsage;
@@ -198,6 +202,12 @@ export function AppView(props: {
   // panel. The window of the revealed list follows the height of the terminal.
   const { height: terminalHeight } = useTerminalDimensions();
   const queuedFold = useQueuedInputFold(queuedInputs.length);
+  // Local patch (terminal-queue-delete): the confirming state of the delete
+  // buttons of the queue panel. The view owns it, as it does for the fold.
+  const queuedDelete = useQueuedInputDelete(
+    queuedInputs,
+    readOnly ? undefined : props.onDeleteQueued,
+  );
   // Local patch (terminal-queue-fit): the field of the composer and the panel
   // leave each other their rows. The panel is sized from the rows the field
   // has, the same number the field draws; a field dragged tall has a lower
@@ -332,6 +342,10 @@ export function AppView(props: {
               onStatusCompactClick: readOnly ? undefined : props.onStatusCompactClick,
               // Local patch (terminal-steer-send-now).
               onSendQueuedNow: readOnly ? undefined : props.onSendQueuedNow,
+              // Local patch (terminal-queue-delete).
+              onDeleteQueued: readOnly ? undefined : props.onDeleteQueued,
+              queuedDeleteArmedId: readOnly ? undefined : queuedDelete.armedId,
+              onQueuedDeleteClick: readOnly ? undefined : queuedDelete.click,
               // Local patch (terminal-queue-fold).
               queuedListExpanded: queuedFold.expanded,
               queuedListMaxRows,
@@ -396,6 +410,12 @@ export function ComposerInputArea(props: {
   onStatusCompactClick?: () => void;
   // Local patch (terminal-steer-send-now): the "send now" button of a row of the queue panel.
   onSendQueuedNow?: (pendingInputId: string) => void;
+  // Local patch (terminal-queue-delete): the delete button of a row of the
+  // queue panel: the operation, the input whose button is armed, and the click
+  // on any of them, which goes to the confirming state of the view.
+  onDeleteQueued?: (pendingInputId: string) => void;
+  queuedDeleteArmedId?: string;
+  onQueuedDeleteClick?: (pendingInputId: string) => void;
   // Local patch (terminal-queue-fold): whether the list of the queue panel is
   // revealed, the rows it may take while it is, and the click on the row that
   // folds it. The view owns the state, as it does for the lists of the sidebar.
@@ -451,6 +471,10 @@ export function ComposerInputArea(props: {
       onToggleExpansion: props.onToggleQueuedList,
       // Local patch (terminal-steer-send-now): without the handler no button is drawn.
       onSendQueuedNow: props.onSendQueuedNow,
+      // Local patch (terminal-queue-delete): without the operation no delete button is drawn.
+      onDeleteQueued: props.onDeleteQueued,
+      onQueuedDeleteClick: props.onQueuedDeleteClick,
+      queuedDeleteArmedId: props.queuedDeleteArmedId,
     }),
     props.fileMention
       ? h(FileMentionPanel, {

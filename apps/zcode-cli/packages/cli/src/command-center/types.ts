@@ -289,6 +289,10 @@ export type CommandCenterApp = {
   interruptActiveStepForSteer?(options: {
     pendingInputId: string;
   }): Promise<TuiSendQueuedNowResult>;
+  // Local patch (terminal-queue-delete): the delete button of a row of the
+  // queue panel; the runtime drops that queued input. The app is cast to this
+  // type, so the shape is the one of ZCodeApp.removeQueueItem.
+  removeQueueItem?(pendingInputId: string): Promise<boolean>;
   setModel?(
     modelId: string | ModelSelection,
   ):

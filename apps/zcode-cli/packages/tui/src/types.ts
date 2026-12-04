@@ -259,6 +259,18 @@ export type TuiSendQueuedNowResult =
     };
 
 export type TuiSendQueuedNow = (pendingInputId: string) => Promise<TuiSendQueuedNowResult>;
+// Local patch (terminal-queue-delete): the delete button of a row of the queue
+// panel. The runtime drops the queued input that row named; the other queued
+// inputs keep their places. A request whose input is not waiting any more -
+// it is gone, or it is being delivered - is rejected.
+export type TuiRemoveQueuedResult =
+  | { kind: "removed" }
+  | {
+      kind: "rejected";
+      reason: "not_queued";
+    };
+
+export type TuiRemoveQueued = (pendingInputId: string) => Promise<TuiRemoveQueuedResult>;
 
 export type TuiRecallPreviousInput = (
   skip?: number,
@@ -397,6 +409,9 @@ export type TuiOptions = {
   // Local patch (terminal-steer-send-now): the "send now" button of the rows
   // of the queue panel; without it no row draws a button.
   sendQueuedNow?: TuiSendQueuedNow;
+  // Local patch (terminal-queue-delete): the delete button of the rows of the
+  // queue panel; without it no row draws the button.
+  removeQueued?: TuiRemoveQueued;
   setMode?: TuiSetMode;
   effortOptions?: readonly TuiEffortOption[];
   modelOptions?: readonly TuiModelOption[];
