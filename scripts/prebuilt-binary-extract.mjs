@@ -82,8 +82,12 @@ export function extractPrebuiltArchive({ archivePath, archiveExt, extractDir, cw
   }
 
   const tarCwd = cwd ?? process.cwd();
+  // Local patch (windows-cli-tests): on Windows the system tar is called by its absolute path here
+  // as well, for the reason of the zip branch above. With the GNU tar of Git Bash first on the PATH
+  // the drive letter of an archive outside the working directory reads as a remote host, and the
+  // extraction fails; the system tar takes the path as it is.
   runCommand(
-    "tar",
+    process.platform === "win32" ? resolveWindowsSystemTar() : "tar",
     ["-xzf", resolveTarArchiveArg(archivePath, tarCwd), "-C", toTarPosixPath(extractDir)],
     { cwd: tarCwd },
   );

@@ -75,7 +75,6 @@ export async function ensureSeaRuntimeTools(
 
     runtimeEnv[runtime.binaryEnvVar] = await ensureRuntimeTool({
       manifest,
-      platform,
       sea,
       storageRoot,
       tool,
@@ -87,12 +86,11 @@ export async function ensureSeaRuntimeTools(
 
 async function ensureRuntimeTool(input: {
   manifest: SeaRuntimeToolManifest;
-  platform: NodeJS.Platform;
   sea: SeaRuntimeModule;
   storageRoot: string;
   tool: SeaRuntimeTool;
 }): Promise<string> {
-  const { manifest, platform, sea, storageRoot, tool } = input;
+  const { manifest, sea, storageRoot, tool } = input;
   const cacheDirectory = join(
     storageRoot,
     "cache",
@@ -104,7 +102,7 @@ async function ensureRuntimeTool(input: {
   const binaryPath = join(cacheDirectory, tool.binaryName);
   const marker = markerFor(manifest, tool);
 
-  if (await isCacheCurrent(cacheDirectory, marker, platform)) return binaryPath;
+  if (await isCacheCurrent(cacheDirectory, marker)) return binaryPath;
 
   const temporaryDirectory = `${cacheDirectory}.tmp-${process.pid}-${Date.now()}-${randomBytes(4).toString("hex")}`;
   await rm(temporaryDirectory, {
@@ -133,8 +131,8 @@ async function ensureRuntimeTool(input: {
     await mkdir(dirname(cacheDirectory), {
       recursive: true,
     });
-    if (await isCacheCurrent(cacheDirectory, marker, platform)) return binaryPath;
-    await installCacheDirectory(temporaryDirectory, cacheDirectory, marker, platform);
+    if (await isCacheCurrent(cacheDirectory, marker)) return binaryPath;
+    await installCacheDirectory(temporaryDirectory, cacheDirectory, marker);
     return binaryPath;
   } finally {
     await rm(temporaryDirectory, {
@@ -148,14 +146,13 @@ async function installCacheDirectory(
   temporaryDirectory: string,
   cacheDirectory: string,
   marker: RuntimeToolMarker,
-  platform: NodeJS.Platform,
 ): Promise<void> {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       await rename(temporaryDirectory, cacheDirectory);
       return;
     } catch (error) {
-      if (await isCacheCurrent(cacheDirectory, marker, platform)) return;
+      if (await isCacheCurrent(cacheDirectory, marker)) return;
       if (!isDirectoryReplaceRace(error) || attempt === 1) throw error;
       await rm(cacheDirectory, {
         force: true,
@@ -213,7 +210,6 @@ function validateManifest(manifest: SeaRuntimeToolManifest): void {
 async function isCacheCurrent(
   cacheDirectory: string,
   expected: RuntimeToolMarker,
-  platform: NodeJS.Platform,
 ): Promise<boolean> {
   try {
     const marker = JSON.parse(
@@ -234,7 +230,10 @@ async function isCacheCurrent(
     const binaryPath = join(cacheDirectory, expected.binaryName);
     const binaryStat = await stat(binaryPath);
     if (!binaryStat.isFile() || binaryStat.size !== expected.size) return false;
-    if (platform !== "win32" && (binaryStat.mode & 0o111) === 0) return false;
+    // Local patch (windows-cli-tests): the executable bit lives in the file system of the host,
+    // whatever platform the tool itself is built for, and a Windows host keeps none: there it is
+    // not required, and the cache is not written again on every start.
+    if (process.platform !== "win32" && (binaryStat.mode & 0o111) === 0) return false;
 
     const actualSha256 = createHash("sha256")
       .update(await readFile(binaryPath))
@@ -281,9 +280,11 @@ function getSeaModule(): SeaRuntimeModule | undefined {
 }
 
 function isDirectoryReplaceRace(error: unknown): boolean {
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    ["EEXIST", "ENOTEMPTY"].includes(String((error as NodeJS.ErrnoException).code))
-  );
+  if (typeof error !== "object" || error === null) return false;
+  const code = String((error as NodeJS.ErrnoException).code);
+  // Local patch (windows-cli-tests): on Windows a rename onto a directory that exists is refused
+  // with EPERM, where POSIX answers EEXIST or ENOTEMPTY. It is the same race, and the directory
+  // that won is kept. On a POSIX host EPERM is not a race, and nothing changed for it.
+  if (process.platform === "win32" && code === "EPERM") return true;
+  return ["EEXIST", "ENOTEMPTY"].includes(code);
 }

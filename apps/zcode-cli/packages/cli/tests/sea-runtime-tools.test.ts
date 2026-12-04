@@ -62,7 +62,10 @@ test("extracts target tools into version and hash addressed cache directories", 
         ),
       );
       assert.deepEqual(await readFile(binaryPath), tool.bytes);
-      assert.notEqual((await stat(binaryPath)).mode & 0o111, 0);
+      // Local patch (windows-cli-tests): a Windows host keeps no executable bit to look at.
+      if (process.platform !== "win32") {
+        assert.notEqual((await stat(binaryPath)).mode & 0o111, 0);
+      }
     }
   } finally {
     await rm(storageRoot, { force: true, recursive: true });
@@ -132,7 +135,11 @@ test("repairs caches with invalid size, hash, marker, or executable mode", async
 
     const repaired = await ensureSeaRuntimeTools(options);
 
-    assert.notEqual((await stat(assertPath(repaired.ZCODE_BFS_BINARY))).mode & 0o111, 0);
+    // Local patch (windows-cli-tests): the mode of a file does not change on a Windows host, so
+    // there is no executable bit to repair there; the contents are compared on every host.
+    if (process.platform !== "win32") {
+      assert.notEqual((await stat(assertPath(repaired.ZCODE_BFS_BINARY))).mode & 0o111, 0);
+    }
     for (const tool of fixture.tools) {
       assert.deepEqual(await readFile(assertPath(repaired[envVarFor(tool.id)])), tool.bytes);
     }

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import test from "node:test";
 import type { WorkspaceHookTrustCliStatus } from "@zcode/bootstrap";
 import type { RunContext } from "@zcode/shared-types";
@@ -53,12 +54,15 @@ function status(overrides: Partial<WorkspaceHookTrustCliStatus> = {}): Workspace
 
 test("hooks trust status emits stable JSON and resolves a local workspace path", async () => {
   const ctx = context(["hooks", "trust", "status", "--workspace", "./repo", "--json"]);
+  // Local patch (windows-cli-tests): the command resolves the path with the rules of the host, so
+  // the expectation is resolved the same way instead of being written as a POSIX path.
+  const workspacePath = resolve("/work", "repo");
   const code = await run(ctx, {
     cwd: () => "/work",
     inspectWorkspaceHookTrust: async (target) => {
-      assert.equal(target.workspacePath, "/work/repo");
+      assert.equal(target.workspacePath, workspacePath);
       assert.equal(target.workspaceIdentity, undefined);
-      return status({ workspacePath: "/work/repo", workspaceIdentity: "/work/repo" });
+      return status({ workspacePath, workspaceIdentity: workspacePath });
     },
   });
 
@@ -81,7 +85,8 @@ test("hooks trust grant binds all-current to the exact bundle digest", async () 
   ]);
   const code = await run(ctx, {
     grantWorkspaceHookTrust: async (input) => {
-      assert.equal(input.workspacePath, "/repo");
+      // Local patch (windows-cli-tests): resolved with the rules of the host, as the command does.
+      assert.equal(input.workspacePath, resolve("/repo"));
       assert.equal(input.allCurrent, true);
       assert.equal(input.bundleDigest, bundleDigest);
       return status({ reasonCode: "workspace_hooks_trusted_persistent" });
@@ -104,7 +109,8 @@ test("hooks trust status treats remote identity as identity and inspects the cur
   const code = await run(ctx, {
     cwd: () => "/mounted/repo",
     inspectWorkspaceHookTrust: async (target) => {
-      assert.equal(target.workspacePath, "/mounted/repo");
+      // Local patch (windows-cli-tests): resolved with the rules of the host, as the command does.
+      assert.equal(target.workspacePath, resolve("/mounted/repo"));
       assert.equal(target.workspaceIdentity, "remote:ssh:host:/repo");
       return status({
         workspacePath: "/mounted/repo",
