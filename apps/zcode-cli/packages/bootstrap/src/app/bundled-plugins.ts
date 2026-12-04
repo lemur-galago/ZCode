@@ -22,6 +22,7 @@ import {
   readOfficialPluginBuildIdentity,
   readOfficialPluginFileFacts,
 } from "./official-plugin-cache-fs.js";
+import { isTestRunnerOnUserStorage } from "./official-plugin-cache-guard.js";
 import {
   OFFICIAL_PLUGIN_DEFINITIONS,
   type OfficialPluginDefinition,
@@ -141,6 +142,10 @@ export function createOfficialPluginPreparation(options?: {
     },
     prepare(input) {
       if (controller.signal.aborted) return Promise.reject(controller.signal.reason);
+      // Local patch (plugin-cache-test-isolation): under a test runner a storage root under the
+      // home directory of the account is the cache of the user and not a fixture. Nothing is
+      // seeded into it, so no test writes the command line of the runner into its manifests.
+      if (isTestRunnerOnUserStorage(input.storageRoot)) return Promise.resolve([]);
       const run = withSeedAdmission(input.storageRoot, async (key) => {
         let lockDeadlineAt: number | undefined;
         let lastSourceError: unknown;
