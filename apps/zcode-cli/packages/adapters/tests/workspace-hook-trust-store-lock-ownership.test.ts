@@ -64,6 +64,37 @@ async function ageLockBeyond(lockPath: string, staleLockMs: number): Promise<voi
   await utimes(lockPath, staleTime, staleTime);
 }
 
+// Local patch (windows-workspace-tests): a helper that keeps a file in the state Windows holds it
+// in while a removal is on its way - the delete disposition is set and a handle on the file
+// stays open until the helper process ends. Run by PowerShell with the path as its argument, it
+// prints "pending" once the state is set.
+const REMOVING_LOCK_SCRIPT = `param([string]$Path)
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+public static class RemovingFile {
+  [StructLayout(LayoutKind.Sequential)] struct FILE_DISPOSITION_INFO { public bool DeleteFile; }
+  [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+  static extern SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool SetFileInformationByHandle(SafeFileHandle handle, int infoClass, ref FILE_DISPOSITION_INFO info, uint size);
+  public static SafeFileHandle Kept;
+  public static void Mark(string path) {
+    Kept = CreateFile(path, 0x10000, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
+    if (Kept.IsInvalid) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    FILE_DISPOSITION_INFO info = new FILE_DISPOSITION_INFO();
+    info.DeleteFile = true;
+    if (!SetFileInformationByHandle(Kept, 4, ref info, (uint)Marshal.SizeOf(typeof(FILE_DISPOSITION_INFO)))) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+  }
+}
+"@
+try { [RemovingFile]::Mark($Path) } catch { [Console]::Out.WriteLine("ERR " + $_.Exception.Message); [Console]::Out.Flush(); exit 1 }
+[Console]::Out.WriteLine("pending")
+[Console]::Out.Flush()
+Start-Sleep -Seconds 60
+`;
+
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((value) => rm(value, { recursive: true, force: true })));
 });
@@ -259,4 +290,66 @@ describe("FileWorkspaceHookTrustStore lock ownership（CR-02）", () => {
     expect(final.records.some((item) => item.workspaceIdentity === "/ws/victim")).toBe(false);
     expect(final.records).toHaveLength(3);
   });
+
+  // Local patch (windows-workspace-tests): the multi-writer case above meets this once in many
+  // runs, when the attempt to take the lock crosses the removal of it by another writer.
+  it.skipIf(process.platform !== "win32")(
+    "a lock that another writer is removing is waited for instead of failing the next writer",
+    async () => {
+      const dir = await root();
+      const filePath = join(dir, "workspace-hook-trust-v1.json");
+      const lockPath = `${filePath}.lock`;
+      const scriptPath = join(dir, "removing-lock.ps1");
+      await writeFile(lockPath, "");
+      await writeFile(scriptPath, REMOVING_LOCK_SCRIPT);
+
+      // The other writer has asked to remove its lock and still holds a handle on it. Until
+      // that handle closes the file stays in the directory, and Windows answers EPERM to every
+      // request for it: to open(wx) of the next writer as well as to the removal of a stale one.
+      const releaser = spawn(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", scriptPath, lockPath],
+        { stdio: ["ignore", "pipe", "pipe"] },
+      );
+      try {
+        await new Promise<void>((resolve, reject) => {
+          let output = "";
+          releaser.stdout.setEncoding("utf8");
+          releaser.stdout.on("data", (chunk: string) => {
+            output += chunk;
+            if (!output.includes("\n")) return;
+            if (output.trim() === "pending") resolve();
+            else reject(new Error(`the helper did not hold the lock: ${output.trim()}`));
+          });
+          releaser.once("error", reject);
+          releaser.once("exit", (code) =>
+            reject(new Error(`the helper left early (exit ${code}): ${output.trim()}`)),
+          );
+        });
+
+        const grant = createFileWorkspaceHookTrustStore({
+          filePath,
+          staleLockMs: 1,
+          lockTimeoutMs: 10_000,
+        }).grant([record("/ws/waiting", DIGEST_A)]);
+        const outcome = grant.then(
+          () => "granted",
+          (error: NodeJS.ErrnoException) => `refused: ${String(error.code ?? error.message)}`,
+        );
+        // Many retry steps of the writer (one is 10 ms) pass while the lock is still leaving.
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        releaser.kill();
+
+        await expect(outcome).resolves.toBe("granted");
+      } finally {
+        releaser.kill();
+      }
+
+      const final = await createFileWorkspaceHookTrustStore({ filePath }).load();
+      expect(final.status).toBe("ok");
+      if (final.status !== "ok") return;
+      expect(final.records.map((item) => item.workspaceIdentity)).toEqual(["/ws/waiting"]);
+      await expect(stat(lockPath)).rejects.toMatchObject({ code: "ENOENT" });
+    },
+  );
 });
