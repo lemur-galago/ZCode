@@ -346,9 +346,11 @@ export class FileWorkspaceHookTrustStore {
           await handle.close().catch(() => undefined);
           await unlink(this.lockPath).catch(() => undefined);
         }
-        if (!isNodeError(error, "EEXIST")) throw error;
+        if (!isNodeError(error, "EEXIST") && !isLockBeingRemoved(error)) throw error;
         await this.removeStaleLock();
         if (Date.now() - startedAt >= this.lockTimeoutMs) {
+          // A held lock times out; a file system that keeps refusing the lock file is reported as itself.
+          if (!isNodeError(error, "EEXIST")) throw error;
           throw new Error(`Timed out acquiring Workspace Hook Trust store lock: ${this.lockPath}`);
         }
         await delay(LOCK_RETRY_MS);
@@ -429,7 +431,9 @@ export class FileWorkspaceHookTrustStore {
         await rm(this.lockPath, { force: true });
       }
     } catch (error) {
-      if (!isNodeError(error, "ENOENT")) throw error;
+      // Local patch (windows-workspace-tests): a lock that another writer is removing right now
+      // (see isLockBeingRemoved) leaves nothing to reclaim - the caller tries again.
+      if (!isNodeError(error, "ENOENT") && !isLockBeingRemoved(error)) throw error;
     }
   }
 
@@ -526,6 +530,21 @@ function isRetryableRenameError(error: unknown): boolean {
   if (!(error instanceof Error) || !("code" in error)) return false;
   const code = (error as NodeJS.ErrnoException).code;
   return code === "EPERM" || code === "EBUSY" || code === "EACCES";
+}
+
+/**
+ * Local patch (windows-workspace-tests). Whether Windows refused a request for the lock file
+ * because another writer is removing the lock right now: the release of a lock and the attempt
+ * to take it may cross, and while the removal is on its way the file stays in the directory and
+ * every request for it fails with EPERM, EACCES or EBUSY instead of EEXIST. That is the lock
+ * leaving, so it is waited for like a held one. Elsewhere these codes are errors of the file
+ * system and are reported as before.
+ */
+function isLockBeingRemoved(error: unknown): boolean {
+  if (process.platform !== "win32") return false;
+  return (
+    isNodeError(error, "EPERM") || isNodeError(error, "EACCES") || isNodeError(error, "EBUSY")
+  );
 }
 
 async function readUserConfig(path: string): Promise<Record<string, unknown>> {
