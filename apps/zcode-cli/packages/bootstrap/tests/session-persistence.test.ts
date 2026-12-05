@@ -36,6 +36,7 @@ import {
   type LogContext,
   type Logger,
   type LoggerFactory,
+  type ModelRequest,
   SessionEventType,
   createMessageId,
   createPartId,
@@ -45,12 +46,14 @@ import {
   type ExecutionPort,
   type ExecutionShellSelection,
   type TargetChangedPayload,
+  type TextPart,
   type WorkflowRunSnapshot,
 } from "@zcode/contracts";
 import { resolveLatestSession, runZCodeProtocolAgent } from "../src/index.js";
 import { ProductProjection } from "../src/zcode-protocol-v4/product-projection.js";
 import { synthesizeEventsFromMessages } from "../src/zcode-protocol-v4/transcript-hydration.js";
 import {
+  closeOpenedApps,
   createRegistryBackedTestApp as createZCodeApp,
   createTestProviderRegistry,
 } from "./helpers/registry-backed-test-app.js";
@@ -58,8 +61,10 @@ import {
 // Local patch (windows-workspace-tests): a process that ran in a test directory (git for the
 // project context, the shell) keeps it as its working directory until the host has finished
 // tearing it down, which outlives the exit the test awaited, and Windows refuses to remove such a
-// directory with EBUSY. The retries are what Node offers for exactly this case.
+// directory with EBUSY. The retries are what Node offers for exactly this case. The Apps of the
+// test are closed first: while one is open, no retry outlasts the plugin hosts it started.
 async function removeTestRoot(path: string): Promise<void> {
+  await closeOpenedApps();
   await rm(path, { force: true, maxRetries: 20, recursive: true, retryDelay: 50 });
 }
 
@@ -325,15 +330,6 @@ describe("session persistence", () => {
       await writeFile(originalPath, changedOriginalBytes);
       app = await createZCodeApp({
         artifactStore,
-        bootstrapModelConfig: {
-          main: {
-            apiKeyRequired: false,
-            baseURL: "https://api.example.test/anthropic",
-            kind: "anthropic",
-            model: "agent-model",
-            provider: "custom-provider",
-          },
-        },
         env: {},
         runtimeConfig: { workingDirectory: tempRoot },
         sessionId,
@@ -351,7 +347,6 @@ describe("session persistence", () => {
         role: "user",
         time: { created: Date.now() },
         agent: "zcode-agent",
-        model: { providerID: "custom-provider", modelID: "agent-model" },
       });
       await store.savePart({
         id: createPartId(),
@@ -475,15 +470,6 @@ describe("session persistence", () => {
       });
       app = await createZCodeApp({
         artifactStore,
-        bootstrapModelConfig: {
-          main: {
-            apiKeyRequired: false,
-            baseURL: "https://api.example.test/anthropic",
-            kind: "anthropic",
-            model: "agent-model",
-            provider: "custom-provider",
-          },
-        },
         env: {},
         runtimeConfig: { workingDirectory: tempRoot },
         sessionId,
@@ -496,7 +482,6 @@ describe("session persistence", () => {
         role: "user",
         time: { created: Date.now() },
         agent: "zcode-agent",
-        model: { providerID: "custom-provider", modelID: "agent-model" },
       });
       for (const attachment of attachments) {
         const artifact = await app.writePromptAttachment({
@@ -554,15 +539,6 @@ describe("session persistence", () => {
         version: "test",
       });
       app = await createZCodeApp({
-        bootstrapModelConfig: {
-          main: {
-            apiKeyRequired: false,
-            baseURL: "https://api.example.test/anthropic",
-            kind: "anthropic",
-            model: "agent-model",
-            provider: "custom-provider",
-          },
-        },
         env: {},
         runtimeConfig: { workingDirectory: tempRoot },
         sessionId,
@@ -575,7 +551,6 @@ describe("session persistence", () => {
         role: "user",
         time: { created: Date.now() },
         agent: "zcode-agent",
-        model: { providerID: "custom-provider", modelID: "agent-model" },
       });
       await store.savePart({
         id: createPartId(),
@@ -758,7 +733,7 @@ describe("session persistence", () => {
       const app = await createZCodeApp({
         env: {},
         modelExecutor: {
-          async generateText(request) {
+          async generateText(request: ModelRequest) {
             requests.push(request.messages.map((message) => String(message.content)));
             return {
               finishReason: "stop",
@@ -807,7 +782,7 @@ describe("session persistence", () => {
       const app = await createZCodeApp({
         env: {},
         modelExecutor: {
-          async generateText(request) {
+          async generateText(request: ModelRequest) {
             requests.push(request.messages.map((message) => String(message.content)));
             return {
               finishReason: "stop",
@@ -1104,9 +1079,10 @@ describe("session persistence", () => {
         state: "completedSuccess",
       });
       expect(visibleGoalHeader(liveProjection)).not.toHaveProperty("activeMs");
-      expect(
-        liveProjection.resolveEditTargetByEntityId(String(goalMessage?.info.id)).intent,
-      ).toMatchObject({ kind: "sendGoalCommand", text: objective });
+      const liveGoalTarget = liveProjection.resolveEditTargetByEntityId(
+        String(goalMessage?.info.id),
+      );
+      expect(liveGoalTarget?.intent).toMatchObject({ kind: "sendGoalCommand", text: objective });
       const commandTargetChangedEvent = targetChangedEvents.find(
         (event) => (event.payload as TargetChangedPayload).source === "command",
       );
@@ -1300,7 +1276,7 @@ describe("session persistence", () => {
       const reminderParts = messages.flatMap((message) =>
         message.parts
           .filter(
-            (part) =>
+            (part): part is TextPart =>
               part.type === "text" &&
               part.synthetic === true &&
               part.metadata?.source === "goal_state_change",
@@ -1354,7 +1330,7 @@ describe("session persistence", () => {
           setModelIoFullRetentionEnabled() {},
           async generateText(
             _request: unknown,
-            execution: { model: { modelId: string; providerId: string } },
+            execution: { providerId: string; modelId: string },
           ) {
             requestModels.push(`${execution.providerId}/${execution.modelId}`);
             if (!switched) {
@@ -1521,8 +1497,10 @@ describe("session persistence", () => {
           status: "completed",
         },
       ],
+      recoveryActions: [],
       runId,
       schemaVersion: 1,
+      sessionLinks: [],
       status: "completed",
       strategy: DEFAULT_EXPERT_WORKFLOW_STRATEGY,
       task: "status existing expert workflow",
@@ -2834,7 +2812,7 @@ function createMemoryWritable(): NodeJS.WritableStream & { output(): string } {
       output += Buffer.isBuffer(chunk) ? chunk.toString() : String(chunk);
       callback();
     },
-  }) as NodeJS.WritableStream & { output(): string };
+  }) as unknown as NodeJS.WritableStream & { output(): string };
   stream.output = () => output;
   return stream;
 }

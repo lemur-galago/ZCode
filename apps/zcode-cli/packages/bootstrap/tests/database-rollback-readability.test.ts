@@ -11,6 +11,7 @@ import { createSessionId } from "@zcode/contracts";
 import { zcodeMessageWithPartsSchema } from "@zcode/shared";
 import { SQLITE_MIGRATIONS } from "../../adapters/src/storage/session-store/migrations.js";
 import { createSqliteSessionStore } from "../../adapters/src/storage/session-store/sqlite-session-store.js";
+// @ts-expect-error the reader of the old model is a plain JavaScript fixture
 import { mapMessageWithParts as oldMap } from "../../adapters/tests/fixtures/staging-backup-model-readers.mjs";
 import { TASK_INDEX_SCHEMA } from "../../../../../packages/services/src/session/tasksDatabase/schema-v1.js";
 import { mapMessageWithParts } from "../src/zcode-protocol/message-mapper.js";

@@ -63,7 +63,9 @@ describe("dwf 子代理的 Browser Use（真 app 装配）", () => {
 
   afterEach(async () => {
     sessionStore.close();
-    await rm(root, { force: true, recursive: true });
+    // Local patch (windows-workspace-tests): the plugin hosts of the App leave its working
+    // directory a moment after close() returns; the retries outlast them.
+    await rm(root, { force: true, maxRetries: 20, recursive: true, retryDelay: 50 });
   });
 
   it("actor 的浏览器请求以自己的 sessionId、父会话的 workspace 到达桌面；run 结束连 tab 一起关", async () => {
@@ -186,7 +188,7 @@ describe("dwf 子代理的 Browser Use（真 app 装配）", () => {
         `Session is not active: ${actorSessionId}`,
       );
     } finally {
-      await app.close();
+      await app.close?.();
     }
   }, 30_000);
 });
