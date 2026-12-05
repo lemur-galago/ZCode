@@ -23,12 +23,10 @@ export function createApiKeyProviderConfig(
   } = {},
 ): ProviderConfig {
   return new ProviderConfig({
-    label: input.label,
     access: new ApiKeyAccessConfig({ apiKey: input.apiKey }),
     api: createProviderApi(input),
     builtinModelIds: input.models,
     personalModelIds: [],
-    enabled: input.enabled ?? true,
     visibility: "visible",
   });
 }
@@ -40,15 +38,12 @@ export function createAccountProviderConfig(
   } = {},
 ): ProviderConfig {
   return new ProviderConfig({
-    label: input.label,
     access: new ZhipuAccountAccessConfig({
-      family: input.family ?? "zai",
       mode: input.mode ?? "individual-coding-plan",
     }),
     api: createProviderApi(input),
     builtinModelIds: input.models,
     personalModelIds: [],
-    enabled: input.enabled ?? true,
     visibility: "visible",
   });
 }

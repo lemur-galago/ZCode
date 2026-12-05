@@ -4,7 +4,13 @@ import {
   type CreateAiSdkModelOptions,
 } from "@zcode/adapters/model";
 import { afterEach } from "vitest";
-import { type ModelEvent, type ModelRequest, type ModelResult } from "@zcode/contracts";
+import {
+  type ModelEvent,
+  type ModelId,
+  type ModelProviderId,
+  type ModelRequest,
+  type ModelResult,
+} from "@zcode/contracts";
 import {
   ModelConfig,
   ModelOptionSpecsConfig,
@@ -44,9 +50,17 @@ type RegistryBackedTestAppOptions = Omit<ZCodeAppOptions, "providerRegistry"> & 
 
 const openedApps: Awaited<ReturnType<typeof createZCodeApp>>[] = [];
 
+// Local patch (windows-workspace-tests): the hosts of the official plugins that an App starts
+// leave its working directory only once the App is closed, and Windows refuses to remove a
+// directory while they hold it. A test that removes the directory its Apps ran in closes them
+// first, see removeTestRoot in session-persistence.test.ts.
+export async function closeOpenedApps(): Promise<void> {
+  for (const app of openedApps.splice(0)) await app.close?.();
+}
+
 afterEach(async () => {
   // 仅关闭数据库会留下 App 的配置 watcher，后续用例持续累积监听和读取；按 App 所有权回收。
-  for (const app of openedApps.splice(0)) await app.close?.();
+  await closeOpenedApps();
 });
 
 export async function createRegistryBackedTestApp(
@@ -83,19 +97,24 @@ export function createTestProviderRegistry(
     modelsByProvider.set(providerId, models);
   }
 
-  const providers: Provider[] = Array.from(modelsByProvider, ([providerId, modelIds]) => ({
-    providerId,
-    config: createApiKeyProviderConfig({
-      apiFormat: "anthropic-messages",
-      apiKey: "registry-test-key",
-      baseURL: `https://${providerId}.registry.test`,
-      models: modelIds,
-    }),
-    models: modelIds.map((modelId) => ({
-      modelId,
-      config: createTestModelConfig(),
-    })),
-  }));
+  // The registry names a provider by a complete configuration; the one of a test is a fixture.
+  const providers: Provider[] = Array.from(
+    modelsByProvider,
+    ([providerId, modelIds]) =>
+      ({
+        providerId,
+        config: createApiKeyProviderConfig({
+          apiFormat: "anthropic-messages",
+          apiKey: "registry-test-key",
+          baseURL: `https://${providerId}.registry.test`,
+          models: modelIds,
+        }),
+        models: modelIds.map((modelId) => ({
+          modelId,
+          config: createTestModelConfig(),
+        })),
+      }) as unknown as Provider,
+  );
   return new ProviderRegistry(providers);
 }
 
@@ -103,8 +122,6 @@ function createTestModelConfig(): ModelConfig {
   const reasoningLevels = ["low", "medium", "high", "deep"] as const;
   return new ModelConfig({
     enabled: true,
-    visibility: "visible",
-
     properties: new ModelPropertiesConfig({
       requiresMfjsToolSchema: false,
       contextWindow: 1_000_000,
@@ -174,8 +191,8 @@ function createRegistryBackedTestModelAdapter(
         modelId: input.modelId,
       });
       return createExecutableModel({
-        providerId: input.providerId,
-        modelId: input.modelId,
+        providerId: input.providerId as ModelProviderId,
+        modelId: input.modelId as ModelId,
         displayName: input.displayName,
         properties: input.modelConfig.properties,
         optionSpecs: input.modelConfig.optionSpecs,

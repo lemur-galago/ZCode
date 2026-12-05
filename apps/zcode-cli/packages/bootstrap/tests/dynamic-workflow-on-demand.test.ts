@@ -116,11 +116,13 @@ async function withApp(
     try {
       await run({ app, requests, script, sessionStore });
     } finally {
-      await app.close();
+      await app.close?.();
     }
   } finally {
     sessionStore.close();
-    await rm(root, { force: true, recursive: true });
+    // Local patch (windows-workspace-tests): the plugin hosts of the App leave its working
+    // directory a moment after close() returns; the retries outlast them.
+    await rm(root, { force: true, maxRetries: 20, recursive: true, retryDelay: 50 });
   }
 }
 
