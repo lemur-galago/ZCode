@@ -1,6 +1,12 @@
 import { APICallError, RetryError } from "ai";
 import { describe, expect, it, vi } from "vitest";
-import { ModelErrorCode, ModelFailureReason, ModelRetryReason } from "@zcode/contracts";
+import {
+  ModelErrorCode,
+  ModelFailureReason,
+  ModelRetryReason,
+  type ModelId,
+  type ModelProviderId,
+} from "@zcode/contracts";
 import { classifyModelFailure } from "../src/model/failure-classifier.js";
 import type { ResolvedAiSdkModelRetryOptions } from "../src/model/retry-policy.js";
 import { AiSdkModelAdapterError } from "../src/model/errors.js";
@@ -394,8 +400,10 @@ describe("TerminalStreamChunkError", () => {
       failureForTerminalTest(),
       {
         maxAttempts: 2,
-        model: { modelId: "glm-5", providerId: "builtin:zai-coding-plan" },
+        modelId: "glm-5" as ModelId,
         modelCall: {} as never,
+        modelRequestSessionType: "main",
+        providerId: "builtin:zai-coding-plan" as ModelProviderId,
         providerKind: "openai-compatible",
         requestId: "request-1",
         traceId: "trace-1" as never,

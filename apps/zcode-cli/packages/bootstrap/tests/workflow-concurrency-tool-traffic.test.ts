@@ -43,7 +43,7 @@ const ACTORS = 6;
 const TOOL_REQUESTS_PER_ACTOR = 3;
 
 /** provider 重构后 adapter 只吃完整的单 Provider/Model Config；这里手工拼一份最小的假 provider。 */
-function testProviderConfig(providerId: string): RegistryProviderConfig {
+function testProviderConfig(): RegistryProviderConfig {
   return new ProviderConfig({
     access: new ApiKeyAccessConfig({ apiKey: "test-api-key" }),
     api: new ProviderApiConfig({
@@ -51,10 +51,7 @@ function testProviderConfig(providerId: string): RegistryProviderConfig {
       type: "openai-chat-completions",
     }),
     builtinModelIds: [],
-    enabled: true,
-    id: providerId,
     personalModelIds: [],
-    name: providerId,
     visibility: "visible",
   }) as RegistryProviderConfig;
 }
@@ -143,7 +140,7 @@ describe("workflow concurrency — 工具侧模型请求也过闸门（v3 决策
     const model = adapter.createModel({
       providerId: "prov",
       modelId: "alpha",
-      providerConfig: testProviderConfig("prov"),
+      providerConfig: testProviderConfig(),
       modelConfig: testModelConfig(),
       options: { maxOutputTokens: 32_000, reasoningLevel: "disabled" },
     });
@@ -244,7 +241,7 @@ describe("workflow concurrency — Start Plan 3008 在 workflow 内是重试而�
     const model = adapter.createModel({
       providerId: "prov",
       modelId: "alpha",
-      providerConfig: testProviderConfig("prov"),
+      providerConfig: testProviderConfig(),
       modelConfig: testModelConfig(),
       options: { maxOutputTokens: 32_000, reasoningLevel: "disabled" },
     });
@@ -336,7 +333,7 @@ describe("workflow concurrency — 主代理重试参考同桶冷却（真治理
     });
     const model = adapter.createModel({
       ...MODEL,
-      providerConfig: testProviderConfig(MODEL.providerId),
+      providerConfig: testProviderConfig(),
       modelConfig: testModelConfig(),
       options: { maxOutputTokens: 32_000, reasoningLevel: "disabled" },
     });

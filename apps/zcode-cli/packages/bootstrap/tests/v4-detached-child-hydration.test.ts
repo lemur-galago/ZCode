@@ -22,8 +22,6 @@ import type {
   EventId,
   MessageId,
   MessagePart,
-  ModelId,
-  ModelProviderId,
   ProjectId,
   SessionEvent,
   SessionEventType as SessionEventTypeUnion,
@@ -82,7 +80,6 @@ async function saveUserTextMessage(
     role: "user",
     time: { created },
     agent: "zcode-agent",
-    model: { providerID: "glm" as ModelProviderId, modelID: "glm-4-air" as ModelId },
     tools: {},
   });
   await store.savePart({
@@ -109,8 +106,9 @@ async function saveAssistantTextMessage(
     role: "assistant",
     time: { created, completed: created },
     parentID: parentMessageId,
-    providerID: "glm" as ModelProviderId,
-    modelID: "glm-4-air" as ModelId,
+    // The transcript lies in its legacy names here: the migrations of the
+    // selection read the model of a stored assistant message under them.
+    ...({ providerID: "glm", modelID: "glm-4-air" } as Record<string, unknown>),
     mode: "build",
     agent: "zcode-agent",
     path: { cwd: WORKSPACE_PATH, root: WORKSPACE_PATH },

@@ -17,8 +17,6 @@ import type {
   DynamicWorkflowRunProgressPayload,
   EventId,
   MessageId,
-  ModelId,
-  ModelProviderId,
   MessagePart,
   ProjectId,
   SessionEvent,
@@ -277,7 +275,6 @@ describe("v4 冷物化 · dwf run 的冷回放", () => {
         time: { created: 1 },
         agent: "zcode-agent",
         tools: {},
-        model: { providerID: "glm" as ModelProviderId, modelID: "glm-4-air" as ModelId },
       });
       await store.savePart({
         id: "persisted-text" as MessagePart["id"],

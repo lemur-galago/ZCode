@@ -71,7 +71,8 @@ describe("tool order through runtime and SQLite", () => {
               readStartedBeforeFinish = !firstStreamFinished;
               readStarted.resolve();
               context.recordReadFileStateMetadata?.({
-                content: "EarlyRead result",
+                // sha256 of the former content field
+                contentSha256: "04332b8870a0e612879ad945035f63fdf74430d71b66a77fc38e47f9f89a6764",
                 isPartialView: false,
                 mtimeMs: 1,
                 path: join(root, "early-read.txt"),

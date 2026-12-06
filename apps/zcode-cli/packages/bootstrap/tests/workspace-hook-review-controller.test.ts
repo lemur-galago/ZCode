@@ -803,8 +803,6 @@ describe("WorkspaceHookReviewController", () => {
     await expect(
       value.controller.revokeCurrent({
         sessionId: request.sessionId,
-        taskId: request.taskId,
-        runId: request.runId,
         ...(request.remoteSessionId
           ? { remoteSessionId: request.remoteSessionId }
           : {}),
@@ -860,8 +858,6 @@ describe("WorkspaceHookReviewController", () => {
 
       await value.controller.revokeCurrent({
         sessionId: request.sessionId,
-        taskId: request.taskId,
-        runId: request.runId,
         ...(request.remoteSessionId
           ? { remoteSessionId: request.remoteSessionId }
           : {}),
@@ -904,8 +900,6 @@ describe("WorkspaceHookReviewController", () => {
     await expect(
       value.controller.revokeCurrent({
         sessionId: request.sessionId,
-        taskId: request.taskId,
-        runId: request.runId,
         ...(request.remoteSessionId
           ? { remoteSessionId: request.remoteSessionId }
           : {}),

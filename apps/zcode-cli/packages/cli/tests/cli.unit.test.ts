@@ -1019,7 +1019,6 @@ test("zcode login runs OAuth flow and prints the authorization URL", async () =>
         expires_at: 1735000000,
         flow_id: "flow-1",
         poll_interval_sec: 2,
-        poll_token: "poll-token",
       });
       return {
         configPath: "/home/test/.zcode/v2/model-selection.json",

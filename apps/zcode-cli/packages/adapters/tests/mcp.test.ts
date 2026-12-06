@@ -41,9 +41,12 @@ const {
   capturedStdioStderrHandlers: [] as Array<(chunk: Buffer) => void>,
   capturedClientOptions: [] as unknown[],
   clientCloseMock: vi.fn(async () => {}),
-  clientCallToolMock: vi.fn(async () => ({
-    content: [{ type: "text", text: "ok" }],
-  })),
+  clientCallToolMock: vi.fn(
+    async (): Promise<{
+      content: { type: string; text: string }[];
+      structuredContent?: unknown;
+    }> => ({ content: [{ type: "text", text: "ok" }] }),
+  ),
   clientConnectMock: vi.fn(async () => {}),
   clientListToolsMock: vi.fn(async () => ({ tools: [] })),
   clientPingMock: vi.fn(async () => ({})),

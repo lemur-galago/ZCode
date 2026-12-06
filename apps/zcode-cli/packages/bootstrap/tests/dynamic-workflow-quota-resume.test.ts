@@ -294,7 +294,7 @@ describe("workflow quota auto-resume", () => {
       journal: { getRun: (runId: string) => rows.get(runId) },
       parentSessionId: SESSION,
       subscribeRunSettled: (listener) => {
-        queueMicrotask(() => listener({ runId: "run-a", liveRunCount: 0 }));
+        queueMicrotask(() => listener({ runId: "run-a" }));
         return () => {};
       },
       resume: async () => ({ ok: false, reason: "already_running" }) as never,

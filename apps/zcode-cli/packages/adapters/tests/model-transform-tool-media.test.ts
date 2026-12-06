@@ -19,7 +19,7 @@ describe("AI SDK tool result media projection", () => {
           toolName: "image_tool",
         },
       ],
-      { providerKind: "anthropic", supportsImages: true },
+      { providerKind: "anthropic", inputFormat: createTestInputFormat() },
     );
 
     expect((messages[0] as any).content[0].output.value).toEqual([
@@ -51,7 +51,7 @@ describe("AI SDK tool result media projection", () => {
           toolName: "mcp__computer-use__get_app_state",
         },
       ],
-      { providerKind: "anthropic", supportsImages: true },
+      { providerKind: "anthropic", inputFormat: createTestInputFormat() },
     );
 
     expect(messages).toHaveLength(1);
@@ -122,7 +122,7 @@ describe("AI SDK tool result media projection", () => {
           toolName: "second_result",
         },
       ],
-      { providerKind: "anthropic", supportsImages: true },
+      { providerKind: "anthropic", inputFormat: createTestInputFormat() },
     );
 
     expect(messages).toHaveLength(2);
@@ -233,7 +233,7 @@ describe("AI SDK tool result media projection", () => {
     const anthropic = toAiSdkMessages(input, {
       apiFormat: "anthropic-messages",
       providerKind: "anthropic",
-      supportsImages: true,
+      inputFormat: createTestInputFormat(),
     });
     expect(anthropic).toHaveLength(1);
     expect((anthropic[0] as any).content[0].output).toEqual(structuredOutput);
@@ -241,7 +241,7 @@ describe("AI SDK tool result media projection", () => {
     const responses = toAiSdkMessages(input, {
       apiFormat: "openai-responses",
       providerKind: "openai",
-      supportsImages: true,
+      inputFormat: createTestInputFormat(),
     });
     expect(responses).toHaveLength(1);
     expect((responses[0] as any).content[0].output).toEqual(structuredOutput);
@@ -249,7 +249,7 @@ describe("AI SDK tool result media projection", () => {
     const chat = toAiSdkMessages(input, {
       apiFormat: "openai-chat-completions",
       providerKind: "openai",
-      supportsImages: true,
+      inputFormat: createTestInputFormat(),
     });
     expect(chat).toEqual([
       {
@@ -295,7 +295,7 @@ describe("AI SDK tool result media projection", () => {
           toolName: "Read",
         },
       ],
-      { providerKind: "openai", supportsImages: true },
+      { providerKind: "openai", inputFormat: createTestInputFormat() },
     );
 
     expect(messages).toHaveLength(1);

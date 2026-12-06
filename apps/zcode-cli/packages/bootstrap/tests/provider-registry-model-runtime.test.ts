@@ -37,7 +37,6 @@ const properties = new ModelPropertiesConfig({
 function modelConfig(): ModelConfig {
   return new ModelConfig({
     enabled: true,
-    visibility: "visible",
     properties,
     optionSpecs: new ModelOptionSpecsConfig({
       reasoningLevel: {

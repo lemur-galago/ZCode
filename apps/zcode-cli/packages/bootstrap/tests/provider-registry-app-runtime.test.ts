@@ -55,7 +55,6 @@ describe("ZCode App Provider Registry runtime", () => {
         runtimeConfig: {
           mcp: { enabled: false },
           workingDirectory: process.cwd(),
-          storage: { dir: storageDir },
         },
         sessionStore,
         skipUserConfig: true,

@@ -27,7 +27,6 @@ function userMessage(id: string, text: string, created: number, turnId: string):
       role: "user",
       time: { created },
       agent: "default",
-      model: { providerID: "p" as never, modelID: "m" as never },
       anchor: { turnId: turnId as never, origin: "realUser" },
     },
     parts: [
@@ -56,8 +55,8 @@ function assistantMessage(
       role: "assistant",
       time: { created, completed: created + 1 },
       parentID: parentId as never,
-      modelID: "m" as never,
-      providerID: "p" as never,
+      modelId: "m" as never,
+      providerId: "p" as never,
       mode: "default",
       agent: "default",
       path: { cwd: "/", root: "/" },

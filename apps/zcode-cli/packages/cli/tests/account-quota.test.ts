@@ -452,9 +452,9 @@ test("a failed read says why, in a term to act on and never with the key", async
     "timeout",
   );
 
-  const garbage = (async () =>
-    new Response(`not json ${ZAI_KEY}`, { status: 200 }),
-  ) as unknown as typeof fetch;
+  const garbage = (async () => {
+    return new Response(`not json ${ZAI_KEY}`, { status: 200 });
+  }) as unknown as typeof fetch;
   const invalid = await failureOf(() => readerFailingWith(garbage)({ providerId: "zai-api" }));
   assert.equal(invalid.failure, "rejected");
   assert.equal(invalid.detail, "invalid response");

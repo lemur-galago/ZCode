@@ -1272,12 +1272,6 @@ describe("AiSdkModelAdapter", () => {
       streamText() {
         throw apiError("Param Incorrect", {
           isRetryable: false,
-          responseBody: {
-            code: 400,
-            message: "Param Incorrect",
-            param: "messages.12.content",
-            type: "invalid_request",
-          },
           statusCode: 400,
         });
       },

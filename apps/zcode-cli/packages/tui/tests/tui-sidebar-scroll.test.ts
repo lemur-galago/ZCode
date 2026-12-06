@@ -7,7 +7,7 @@ import { getZCodeCopy } from "@zcode/i18n";
 import React, { act } from "react";
 import { AppShell } from "../src/app-components.js";
 import type { SidebarState } from "../src/app-model.js";
-import { Sidebar } from "../src/app-sidebar.js";
+import { Sidebar, type SidebarProps } from "../src/app-sidebar.js";
 import { useSidebarFold } from "../src/app-sidebar-fold.js";
 import { SIDEBAR_WIDTH } from "../src/app-sidebar-layout.js";
 import type { SubagentsController } from "../src/app-subagents.js";
@@ -412,7 +412,11 @@ function files(count: number): SidebarState["modifiedFiles"] {
   }));
 }
 
-function sidebarState(state: Partial<SidebarState>): SidebarState {
+// The sidebar takes the mode of the developer next to its state, and spreads the state into
+// its props, so a test turns the mode on through the state.
+function sidebarState(
+  state: Partial<SidebarState> & Pick<SidebarProps, "developerMode">,
+): SidebarState {
   return {
     busy: false,
     contextUsage: {},

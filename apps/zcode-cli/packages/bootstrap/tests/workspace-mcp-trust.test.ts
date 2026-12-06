@@ -281,7 +281,7 @@ it("同名 server 不跨 workspaceIdentity 继承授权，包括连接池 lease 
   const f = await fixture();
   const other = createWorkspaceMcpTrust({ ...f.options, workspaceIdentity: "remote:other" });
   await f.authority.decide("probe", (await f.authority.inspect()).probe!.declarationDigest, true);
-  const pool = createMcpAdapterConnectionPool({ idleGraceMs: 0 });
+  const pool = createMcpAdapterConnectionPool();
   const first = f.authority.guard(pool.acquireLease());
   const second = other.guard(pool.acquireLease());
   try {

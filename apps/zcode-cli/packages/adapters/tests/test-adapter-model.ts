@@ -16,6 +16,10 @@ type TestModelTextRequest = ModelTextRequest & {
   anomalyGuardMarkers?: ModelInvocationContext["anomalyGuardMarkers"];
   properties?: ModelProperties;
   accountMode?: ZhipuAccountMode;
+  /** The model the adapter creates for the request. */
+  providerId: string;
+  modelId: string;
+  refreshRuntimeHeadersBeforeAttempt?: ModelInvocationContext["refreshRuntimeHeadersBeforeAttempt"];
 };
 
 export function executeAdapterGenerateText(

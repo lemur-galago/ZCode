@@ -46,8 +46,6 @@ import type {
   MessageId,
   MessagePart,
   MessageWithParts,
-  ModelId,
-  ModelProviderId,
   ProjectId,
   SessionEvent,
   SessionId,
@@ -845,10 +843,6 @@ async function saveUserTextMessage(
     role: "user",
     time: { created },
     agent: "zcode-agent",
-    model: {
-      providerID: "glm" as ModelProviderId,
-      modelID: "glm-4-air" as ModelId,
-    },
     tools: {},
   });
   await store.savePart({
@@ -875,8 +869,9 @@ async function saveAssistantTextMessage(
     role: "assistant",
     time: { created, completed: created },
     parentID: parentMessageId,
-    providerID: "glm" as ModelProviderId,
-    modelID: "glm-4-air" as ModelId,
+    // The transcript lies in its legacy names here: the migrations of the
+    // selection read the model of a stored assistant message under them.
+    ...({ providerID: "glm", modelID: "glm-4-air" } as Record<string, unknown>),
     mode: "build",
     agent: "zcode-agent",
     path: { cwd: WORKSPACE_PATH, root: WORKSPACE_PATH },
@@ -1293,10 +1288,6 @@ describe("v4 冷恢复（集成：真 sqlite + server + binder）", () => {
         time: { created: 5 },
         summary: { title: "Compact summary", body: "压缩后的摘要", diffs: [] },
         agent: "zcode-agent",
-        model: {
-          providerID: "glm" as ModelProviderId,
-          modelID: "glm-4-air" as ModelId,
-        },
         tools: {},
       });
       await store.savePart({
@@ -3682,11 +3673,6 @@ describe("v4 冷恢复（集成：真 sqlite + server + binder）", () => {
         role: "user",
         time: { created: 1 },
         agent: "zcode-agent",
-        model: {
-          providerID: "glm" as ModelProviderId,
-          modelID: "glm-4-air" as ModelId,
-          variant: "deep",
-        },
         metadata: { forkOrigin },
         semantics: {
           origin: "system",
@@ -3715,8 +3701,7 @@ describe("v4 冷恢复（集成：真 sqlite + server + binder）", () => {
         role: "assistant",
         time: { created: 2, completed: 2 },
         parentID: hiddenMessageId,
-        providerID: "glm" as ModelProviderId,
-        modelID: "glm-4-air" as ModelId,
+        ...({ providerID: "glm", modelID: "glm-4-air" } as Record<string, unknown>),
         mode: "build",
         agent: "zcode-agent",
         path: { cwd: WORKSPACE_PATH, root: WORKSPACE_PATH },

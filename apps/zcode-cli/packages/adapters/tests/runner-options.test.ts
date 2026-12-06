@@ -6,6 +6,7 @@ import {
 } from "../src/model/runner-options.js";
 import { isOpenCodeGoBaseUrl } from "../src/model/opencode-session.js";
 import type { ResolvedAiSdkModel } from "../src/model/runner-runtime.js";
+import { createTestModelProperties } from "./test-model-format.js";
 
 function resolved(partial: Partial<ResolvedAiSdkModel>): ResolvedAiSdkModel {
   return { properties: {}, ...partial } as ResolvedAiSdkModel;
@@ -218,9 +219,13 @@ describe("createStreamTextOptions", () => {
         ],
       },
       resolved: resolved({
-        properties: {
-          inputFormat: { text: true, image: false, audio: false, video: false, pdf: false },
-        },
+        properties: createTestModelProperties({
+          supportsText: true,
+          supportsImage: false,
+          supportsVideo: false,
+          supportsAudio: false,
+          supportsPdf: false,
+        }),
         model: {} as ResolvedAiSdkModel["model"],
         providerId: "zai",
         modelId: "glm-text",
@@ -262,9 +267,15 @@ describe("createStreamTextOptions", () => {
           ],
         },
         resolved: resolved({
-          properties: {
-            inputFormat: { text: true, image: false, audio: false, video: true, pdf: false },
-          },
+          properties: createTestModelProperties({
+            supportsText: true,
+            supportsImage: false,
+            // The model does not support video. The stale names of the format used to leave
+            // it unsupported as well, and the video was omitted for that reason only.
+            supportsVideo: false,
+            supportsAudio: false,
+            supportsPdf: false,
+          }),
           model: {} as ResolvedAiSdkModel["model"],
           providerId: "openai",
           modelId: "gpt-test",
@@ -294,9 +305,9 @@ describe("createStreamTextOptions", () => {
     (createOptions) => {
       const options = createOptions({
         includeModelIO: false,
+        // The canonical options ride on the request of the executor, not on this one.
         request: {
           messages: [{ role: "user", content: "hello" }],
-          options: { maxOutputTokens: 20_000, reasoningLevel: "high" },
         },
         resolved: resolved({
           model: {} as ResolvedAiSdkModel["model"],

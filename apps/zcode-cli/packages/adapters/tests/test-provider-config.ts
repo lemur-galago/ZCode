@@ -81,7 +81,7 @@ export class TestProviderConfigFixture {
     if (!source) throw new Error(`Unknown test provider: ${resolvedSelection.providerId}`);
     return {
       modelId: resolvedSelection.modelId,
-      providerConfig: toRegistryProviderConfig(resolvedSelection.providerId, source, accountMode),
+      providerConfig: toRegistryProviderConfig(source, accountMode),
       providerId: resolvedSelection.providerId,
     };
   }
@@ -173,7 +173,6 @@ function createRegistryModelConfig(
     enabled: true,
 
     properties: new ModelPropertiesConfig({
-      requiresMfjsToolSchema: false,
       ...properties,
       inputFormat: new ModelInputFormatConfig(input),
       outputFormat: new ModelOutputFormatConfig(output),
@@ -237,7 +236,6 @@ function enumOptionMap(mapping: Readonly<Record<string, unknown>>): string {
 }
 
 function toRegistryProviderConfig(
-  providerId: string,
   source: LegacyTestProviderConfig,
   accountMode?: ZhipuAccountMode,
 ): RegistryProviderConfig {
@@ -263,10 +261,7 @@ function toRegistryProviderConfig(
       type: apiType,
     }),
     builtinModelIds: [],
-    enabled: true,
-    id: providerId,
     personalModelIds: [],
-    name: source.name ?? providerId,
     visibility: "visible",
   }) as RegistryProviderConfig;
 }

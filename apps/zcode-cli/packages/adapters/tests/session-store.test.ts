@@ -448,7 +448,6 @@ describe("virtual project CLI session facts", () => {
         role: "user",
         time: { created: 1 },
         agent: "zcode-agent",
-        model: { providerID: "p" as ModelProviderId, modelID: "m" as ModelId },
       });
       await store.savePart({
         id: createPartId(`${sessionID}-p`),
@@ -557,10 +556,6 @@ function createSharedContextImportBundle(params: {
         role: "user",
         time: { created: now },
         agent: "zcode-agent",
-        model: {
-          providerID: "glm" as ModelProviderId,
-          modelID: "glm-5" as ModelId,
-        },
         synthetic: true,
         source: "shared_context",
         visibility: "model-only",
@@ -869,10 +864,6 @@ describe("SQLite session store", () => {
             created: 1_700_000_000_000,
           },
           agent: "zcode-agent",
-          model: {
-            providerID: "test-provider" as ModelProviderId,
-            modelID: "test-model" as ModelId,
-          },
         }),
       ).rejects.toMatchObject({
         code: "ENOSPC",
@@ -1926,7 +1917,6 @@ describe("SQLite session store", () => {
                   sessionID: childSessionId,
                   role: "user",
                   agent: "build",
-                  model: { providerID: "test", modelID: "test" },
                   tools: {},
                   time: { created: 1 },
                 },
@@ -2037,8 +2027,9 @@ describe("SQLite session store", () => {
                 role: "assistant",
                 parentID: createMessageId("parent-only-user"),
                 time: { created: 1, completed: 2 },
-                modelID: "test" as ModelId,
-                providerID: "test" as ModelProviderId,
+                // The transcript lies in its legacy names here: the migrations of the
+                // selection read the model of a stored assistant message under them.
+                ...({ modelID: "test", providerID: "test" } as Record<string, unknown>),
                 mode: "build",
                 agent: "build",
                 path: { cwd: tempRoot, root: tempRoot },
@@ -2286,10 +2277,6 @@ describe("SQLite session store", () => {
           created,
         },
         agent: "zcode-agent",
-        model: {
-          providerID: "test-provider" as ModelProviderId,
-          modelID: "test-model" as ModelId,
-        },
       });
       await store.savePart({
         id: firstPartID,
@@ -2333,8 +2320,7 @@ describe("SQLite session store", () => {
           completed: created,
         },
         parentID: userMessageID,
-        modelID: "test-model" as ModelId,
-        providerID: "test-provider" as ModelProviderId,
+        ...({ modelID: "test-model", providerID: "test-provider" } as Record<string, unknown>),
         mode: "build",
         agent: "zcode-agent",
         path: {
@@ -2425,10 +2411,6 @@ describe("SQLite session store", () => {
           role: "user",
           time: { created: Date.now() },
           agent: "zcode-agent",
-          model: {
-            providerID: "test-provider" as ModelProviderId,
-            modelID: "test-model" as ModelId,
-          },
         });
         await store.savePart({
           id: messageID === targetMessageID ? targetPartID : unrelatedPartID,
@@ -2480,10 +2462,6 @@ describe("SQLite session store", () => {
         role: "user",
         time: { created: createdAt },
         agent: "zcode-agent",
-        model: {
-          providerID: "test-provider" as ModelProviderId,
-          modelID: "test-model" as ModelId,
-        },
       }) as const;
 
     try {
@@ -3577,10 +3555,6 @@ describe("session input ledger (0016)", () => {
           role: "user",
           time: { created: created + 10 },
           agent: "zcode-agent",
-          model: {
-            providerID: "test-provider" as ModelProviderId,
-            modelID: "test-model" as ModelId,
-          },
           metadata: { turnSteerDelivery: "queue" },
         },
         parts: [

@@ -47,22 +47,7 @@ function resolveAppRuntimeConfig(
 
 function createConfigResult() {
   return createConfig({
-    cliOverrides: {
-      model: {
-        main: {
-          provider: "provider:test",
-          model: "glm-0531",
-          kind: "anthropic",
-          baseURL: "http://old.example.test/v1",
-        },
-        lite: {
-          provider: "provider:test",
-          model: "glm-0531-lite",
-          kind: "anthropic",
-          baseURL: "http://old.example.test/v1",
-        },
-      },
-    },
+    cliOverrides: {},
     env: {},
     skipUserConfig: true,
     workingDirectory,
@@ -71,16 +56,7 @@ function createConfigResult() {
 
 function createMainOnlyConfigResult() {
   return createConfig({
-    cliOverrides: {
-      model: {
-        main: {
-          provider: "provider:test",
-          model: "glm-0531",
-          kind: "anthropic",
-          baseURL: "http://old.example.test/v1",
-        },
-      },
-    },
+    cliOverrides: {},
     env: {},
     skipUserConfig: true,
     workingDirectory,
@@ -182,14 +158,6 @@ describe("resolveAppRuntimeConfig", () => {
           features: { memory: false },
           memory: {
             use: false,
-          },
-          model: {
-            main: {
-              provider: "provider:test",
-              model: "glm-0531",
-              kind: "anthropic",
-              baseURL: "http://old.example.test/v1",
-            },
           },
         },
         env: {},
@@ -385,16 +353,7 @@ describe("resolveAppRuntimeConfig", () => {
     // Explicit filters come from ZCode Protocol session/create or the headless CLI
     // flags; they are the only inputs that shape the provider-visible tool surface.
     const configResult = createConfig({
-      cliOverrides: {
-        model: {
-          main: {
-            provider: "provider:test",
-            model: "glm-0531",
-            kind: "anthropic",
-            baseURL: "http://old.example.test/v1",
-          },
-        },
-      },
+      cliOverrides: {},
       env: {},
       skipUserConfig: true,
       workingDirectory,
@@ -425,14 +384,6 @@ describe("resolveAppRuntimeConfig", () => {
     // registration would silently hide every other tool for existing configs.
     const configResult = createConfig({
       cliOverrides: {
-        model: {
-          main: {
-            provider: "provider:test",
-            model: "glm-0531",
-            kind: "anthropic",
-            baseURL: "http://old.example.test/v1",
-          },
-        },
         permission: {
           allowedTools: ["WebSearch"],
           disallowedTools: ["TodoWrite"],
@@ -624,7 +575,7 @@ describe("resolveAppRuntimeConfig", () => {
 
     const official = resolveAppRuntimeConfig({
       ...baseInput,
-      options: { runtimeConfig: { mcp: { enabled: true } }, workingDirectory },
+      options: { providerRegistry: undefined as never, runtimeConfig: { mcp: { enabled: true } } },
     });
     expect(official.runtimeConfig.mcp?.trustedOfficialCuaServerNames).toEqual([name]);
 
@@ -687,7 +638,7 @@ describe("resolveAppRuntimeConfig", () => {
       },
       cliStorageRoot: "/tmp/zcode-cli",
       configResult: createConfigResult(),
-      options: { runtimeConfig: { mcp: { enabled: true } }, workingDirectory },
+      options: { providerRegistry: undefined as never, runtimeConfig: { mcp: { enabled: true } } },
       pluginRuntimeFeatures: { computerUse: true },
       subagentOutputRootDir: "/tmp/zcode-cli/agents-output",
       workingDirectory,

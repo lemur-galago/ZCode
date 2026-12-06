@@ -301,7 +301,6 @@ async function createFixture(options: { mcs: boolean }): Promise<Fixture> {
           options: { reasoningLevel: "disabled" },
         },
         modelStreaming: "off",
-        storage: { dir: storageDir },
         subagents: { enabled: true },
         titleGeneration: { enabled: false },
         workingDirectory: workspace,
@@ -412,8 +411,6 @@ function providerRegistry(baseUrl: string, mcs: boolean): ProviderRegistry {
       config: new ProviderConfig({
         access: new ApiKeyAccessConfig({ apiKey: "wire-local-fake" }),
         api: new ProviderApiConfig({ type: "anthropic-messages", baseUrl }),
-        models: [MODEL_ID],
-        enabled: true,
       }),
       models: [
         {

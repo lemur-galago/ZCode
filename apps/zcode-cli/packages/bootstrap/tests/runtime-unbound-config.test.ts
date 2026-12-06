@@ -28,7 +28,6 @@ function createRegistry() {
           modelId: identity.modelId,
           config: new ModelConfig({
             enabled: true,
-            visibility: "visible",
 
             properties: new ModelPropertiesConfig({
               requiresMfjsToolSchema: false,

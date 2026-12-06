@@ -52,8 +52,9 @@ const ROW: ConversationDelta = {
     kind: "assistantText",
     turnId: "turn-1",
     text: "hi",
-    streaming: false,
+    state: "complete",
     createdAt: 0,
+    createdAtSeq: 0,
   },
 };
 

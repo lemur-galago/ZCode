@@ -40,10 +40,7 @@ describe("AiSdkModelAdapter Provider Config creation", () => {
         baseUrl: "https://api.openai.com/v1",
       }),
       builtinModelIds: ["gpt-5.6-sol"],
-      enabled: true,
-      id: "openai",
       personalModelIds: [],
-      name: "OpenAI",
       visibility: "visible",
     }) as RegistryProviderConfig;
     const modelConfig = new ModelConfig({

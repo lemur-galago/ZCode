@@ -255,7 +255,7 @@ describe("CommandInbox 幂等（§6.2/§6.3）", () => {
     if (first.kind !== "execute") return;
     first.settle({
       status: "accepted",
-      result: { type: "inputAccepted", delivery: "startNow", queueItemId: "input-original" },
+      result: { type: "inputAccepted", delivery: "startNow", inputId: "input-original" },
     });
 
     const conflict = await inbox.handle({ ...request, payload: { text: "different prompt" } });
@@ -266,7 +266,7 @@ describe("CommandInbox 幂等（§6.2/§6.3）", () => {
     const retry = await inbox.handle({ ...request, issuedAt: 2 });
     expect(retry.ack).toMatchObject({
       status: "duplicate",
-      result: { type: "inputAccepted", queueItemId: "input-original" },
+      result: { type: "inputAccepted", inputId: "input-original" },
     });
     expect(
       (await inbox.query([{ sessionId: request.sessionId, commandId: request.commandId }]))[0]

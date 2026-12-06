@@ -3625,7 +3625,8 @@ describe("ZCodeProtocolAgentServer", () => {
       runtimeHeadersPort?.refreshBeforeModelRequest({
         accountAccess: {
           type: "zhipu-account",
-          family: "zai",
+          accountType: "zai",
+          entitled: true,
           mode: "start-plan",
         },
         providerId: BUILTIN_MODEL_PROVIDER_IDS.zaiStartPlan,
@@ -8048,10 +8049,6 @@ async function saveUserTextMessage(
     role: "user",
     time: { created },
     agent: "zcode-agent",
-    model: {
-      providerId: "glm" as ModelProviderId,
-      modelId: "glm-4-air" as ModelId,
-    },
     tools: {},
   });
   await saveTextPart(store, sessionId, messageId, text, created);
@@ -8079,10 +8076,6 @@ async function saveSyntheticForkNotice(
     time: { created },
     agent: "zcode-agent",
     metadata,
-    model: {
-      providerId: "glm" as ModelProviderId,
-      modelId: "glm-4-air" as ModelId,
-    },
     source: "fork",
     synthetic: true,
     tools: {},
@@ -8113,10 +8106,6 @@ async function saveCompactSummary(
     role: "user",
     time: { created },
     agent: "zcode-agent",
-    model: {
-      providerId: "glm" as ModelProviderId,
-      modelId: "glm-4-air" as ModelId,
-    },
     summary: {
       body: "历史摘要",
       diffs: [],

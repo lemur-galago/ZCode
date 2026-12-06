@@ -405,6 +405,15 @@ describe("gateway v4 chunked attachment transaction", () => {
         attachmentIndex?: number;
       },
     ) => Promise<{ kind: "local_path"; path: string; mediaType: string } | { kind: "chunked" }>;
+    statSessionAttachment?: (
+      sessionId: string,
+      input: {
+        ref: string;
+        mime: string;
+        messageId?: string;
+        attachmentIndex?: number;
+      },
+    ) => Promise<{ totalBytes: number; mediaType: string; mtimeMs?: number }>;
   }) {
     return new ConversationV4Gateway({
       sessionExists: (sessionId) => sessionId === "s1",
@@ -430,7 +439,13 @@ describe("gateway v4 chunked attachment transaction", () => {
 
   function ingestAttachmentRow(
     gateway: ConversationV4Gateway,
-    attachments: readonly (typeof pathRef)[],
+    attachments: readonly {
+      ref: string;
+      fileName: string;
+      mime: string;
+      bytes: number;
+      previewRef?: string;
+    }[],
     options: { detached?: boolean } = {},
   ): void {
     type GatewayEvent = Parameters<ConversationV4Gateway["ingest"]>[1];

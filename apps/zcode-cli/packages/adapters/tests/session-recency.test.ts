@@ -6,8 +6,6 @@ import {
   createMessageId,
   createProjectId,
   createSessionId,
-  type ModelId,
-  type ModelProviderId,
 } from "@zcode/contracts";
 import { createSqliteSessionStore } from "../src/storage/index.js";
 
@@ -52,10 +50,6 @@ describe("SQLite session recency", () => {
           created: 3_000,
         },
         agent: "zcode-agent",
-        model: {
-          providerID: "test-provider" as ModelProviderId,
-          modelID: "test-model" as ModelId,
-        },
       });
 
       const sessions = await store.listSessions({

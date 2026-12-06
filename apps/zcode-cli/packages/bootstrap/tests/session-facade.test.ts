@@ -71,14 +71,13 @@ describe("session facade shutdown", () => {
           calls.push("mcp");
         },
       } as never,
-      modelAdapter: {} as never,
-      modelConfig: undefined,
       ownsExecutionPort: true,
       ownsMcpPort: true,
       ownsSessionStore: true,
       prepareResume: async () => {},
       prepareUserExecutionBoundary: async () => {},
       projectID: createProjectId("session-facade-memory-drain"),
+      providerRegistry: undefined as never,
       resolveUiLocale: () => "en-US",
       runtime: {
         beginShutdown: vi.fn(() => {
@@ -151,14 +150,13 @@ describe("session facade shutdown", () => {
           calls.push("mcp");
         },
       } as never,
-      modelAdapter: {} as never,
-      modelConfig: undefined,
       ownsExecutionPort: true,
       ownsMcpPort: true,
       ownsSessionStore: true,
       prepareResume: async () => {},
       prepareUserExecutionBoundary: async () => {},
       projectID: createProjectId("session-facade-dwf-close-throws"),
+      providerRegistry: undefined as never,
       resolveUiLocale: () => "en-US",
       runtime: {
         beginShutdown: () => {
@@ -345,8 +343,8 @@ describe("session facade model selection", () => {
     });
     const facade = createSessionFacade({
       configResult: { config: DefaultRuntimeConfig, configPort: {} as never, sources: {} as never },
-      configuredMcpServers: {},
       executionPort: {} as never,
+      getConfiguredMcpServers: () => ({}),
       logger: logger as never,
       loggerFactory: {} as never,
       localSettingStore: {

@@ -14,7 +14,7 @@ vi.mock("../src/plugins.js", async (importOriginal) => {
       return {
         commandRoots: [],
         diagnostics: [],
-        hookRegistrations: [],
+        hooks: {},
         mcpServers: {},
         plugins: [],
         skillRoots: [],
