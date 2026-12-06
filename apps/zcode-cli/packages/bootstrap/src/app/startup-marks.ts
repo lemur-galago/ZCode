@@ -6,6 +6,7 @@ import { resolvePluginSecretsPath, withPluginSecrets } from "../plugin-secrets.j
 import type { StartupTimer } from "../startup-logging.js";
 import { resolveOfficialPluginRoots } from "./bundled-plugins.js";
 import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "./official-plugin-definitions.js";
+import { pluginStorageRootForTestRunner } from "./official-plugin-cache-guard.js";
 import { getPluginStorageRoot } from "./paths.js";
 import type { ZCodeAppOptions } from "./types.js";
 import { filterVisualizeSkillRoots } from "./visualize-skill-gate.js";
@@ -59,7 +60,7 @@ export async function resolveStartupPlugins(input: {
         // (resolveZCodePlugins) 和应用启动路径都要传，否则 `/skill skill-creator` 在会话里
         // 报 "Skill not found: skill-creator"，但 `zcode plugins list` 却显示它是 enabled。
         officialPluginsEnabledByDefault: DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
-        storageRoot: pluginStorageRoot,
+        storageRoot: pluginStorageRootForTestRunner(pluginStorageRoot),
         workingDirectory: input.workingDirectory,
         // 项目目录插件按会话启动时的信任记录准入；会话运行中新增的信任不热加载。
         workspacePlugins: await resolveWorkspacePluginDiscovery({

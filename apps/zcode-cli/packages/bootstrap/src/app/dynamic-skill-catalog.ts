@@ -13,6 +13,7 @@ import {
   OFFICIAL_VISUALIZE_PLUGIN_ID,
 } from "./official-plugin-definitions.js";
 import { collectDynamicWorkflowDisabledSkillPaths } from "./dynamic-workflow-gate.js";
+import { pluginStorageRootForTestRunner } from "./official-plugin-cache-guard.js";
 
 /**
  * 会话的 skill 端口读进程级实时目录（规则见根目录 docs/skills-live-catalog.md）。
@@ -40,7 +41,9 @@ export async function createAppSkillPort(input: {
     additionalDirectories: options.additionalDirectories,
     configPaths: [...projectPaths.map((ref) => ref.path), ...(userPath ? [userPath] : [])],
     userConfigPath: userPath,
-    pluginStorageRoot: options.pluginStorageRoot ?? getPluginStorageRoot(input.cliStorageRoot),
+    pluginStorageRoot: pluginStorageRootForTestRunner(
+      options.pluginStorageRoot ?? getPluginStorageRoot(input.cliStorageRoot),
+    ),
     pluginRoots: input.pluginOutcome.plugins,
     defaultEnabledPlugins: new Set(DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS),
     bundledRoots: input.bundledSkillRoots,

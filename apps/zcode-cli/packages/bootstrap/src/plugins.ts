@@ -68,6 +68,7 @@ import {
   OFFICIAL_NODE_REPL_HOST_PLUGIN_NAME,
   OFFICIAL_PLUGIN_DEFINITIONS,
 } from "./app/official-plugin-definitions.js";
+import { pluginStorageRootForTestRunner } from "./app/official-plugin-cache-guard.js";
 import { getCliStorageRoot, getPluginStorageRoot } from "./app/paths.js";
 import { type PluginStorageLock, withPluginStorageLock } from "./lib/plugin-storage-lock.js";
 import { resolveWorkspacePluginDiscovery } from "./workspace-plugin-trust/index.js";
@@ -326,7 +327,7 @@ export async function resolveZCodePlugins(
           suppressedBuiltins: new Set(configResult.config.plugins.suppressedBuiltins),
         }),
         officialPluginsEnabledByDefault: DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS,
-        storageRoot: pluginStorageRoot,
+        storageRoot: pluginStorageRootForTestRunner(pluginStorageRoot),
         workingDirectory,
         workspacePlugins: await resolveWorkspacePluginDiscovery({
           configResult,

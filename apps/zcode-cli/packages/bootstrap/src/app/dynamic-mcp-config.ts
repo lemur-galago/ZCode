@@ -10,6 +10,7 @@ import type { Logger, McpServerConfig, PluginLoadOutcome } from "@zcode/contract
 import type { ZCodeAppOptions } from "./types.js";
 import { getPluginStorageRoot } from "./paths.js";
 import { DEFAULT_ENABLED_OFFICIAL_PLUGIN_IDS } from "./official-plugin-definitions.js";
+import { pluginStorageRootForTestRunner } from "./official-plugin-cache-guard.js";
 import { resolveEffectiveMcpConfiguration } from "../mcp-config.js";
 import {
   injectNodeReplBrowserBroker,
@@ -49,7 +50,9 @@ export async function createAppMcpConfigurationSource(input: {
         "mcp.json",
       ),
     },
-    pluginStorageRoot: options.pluginStorageRoot ?? getPluginStorageRoot(input.cliStorageRoot),
+    pluginStorageRoot: pluginStorageRootForTestRunner(
+      options.pluginStorageRoot ?? getPluginStorageRoot(input.cliStorageRoot),
+    ),
     pluginRoots: input.pluginOutcome.plugins,
     explicitServers: options.runtimeConfig?.mcp?.servers,
     workingDirectory,
