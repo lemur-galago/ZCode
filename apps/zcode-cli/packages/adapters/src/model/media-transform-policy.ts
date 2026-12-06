@@ -8,9 +8,10 @@ import {
 export function unsupportedInputMediaText(
   block: ModelMessageContentBlock,
   inputFormat: ModelInputFormat | undefined,
+  apiFormat?: string,
 ): string | undefined {
   if (!inputFormat) return undefined;
-  const unsupportedKind = getUnsupportedModelInputMediaKind(block, inputFormat);
+  const unsupportedKind = getUnsupportedModelInputMediaKind(block, inputFormat, { apiFormat });
   return unsupportedKind ? createUnsupportedModelInputMediaText(block, unsupportedKind) : undefined;
 }
 

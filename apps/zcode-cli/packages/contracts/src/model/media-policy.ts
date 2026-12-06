@@ -10,7 +10,22 @@ import {
   READ_PDF_NATIVE_MAX_PAGES,
 } from "../tools/read-pdf.js";
 
-export type UnsupportedModelInputMediaKind = "image input" | "PDF input" | "video input";
+export type UnsupportedModelInputMediaKind =
+  | "image input"
+  | "PDF input"
+  | "video input"
+  | "video input through the Responses API";
+
+export interface ModelInputMediaSupportOptions {
+  /**
+   * The API format of the route to the provider. The SDK of the OpenAI Responses API has no
+   * video part - unlike the ones of openai-compatible and anthropic it is not patched to carry
+   * one - and it rejects the whole request when a video part reaches it. The format of the model
+   * alone does not keep the video away: the catalog grants video by the id of the model, to GLM,
+   * Kimi, Qwen and MiniMax whatever site serves them. So the route decides on top of it.
+   */
+  apiFormat?: string;
+}
 
 export function isProviderVisibleModelInputMediaBlock(block: ModelMessageContentBlock): boolean {
   return (
@@ -42,6 +57,7 @@ export function isProviderVisibleVideoModelInputBlock(block: ModelMessageContent
 export function getUnsupportedModelInputMediaKind(
   block: ModelMessageContentBlock,
   inputFormat: ModelInputFormat,
+  options: ModelInputMediaSupportOptions = {},
 ): UnsupportedModelInputMediaKind | undefined {
   if (block.type === "image" && !inputFormat.supportsImage) {
     return "image input";
@@ -49,8 +65,9 @@ export function getUnsupportedModelInputMediaKind(
   if (isProviderVisiblePdfModelInputBlock(block) && !inputFormat.supportsPdf) {
     return "PDF input";
   }
-  if (isProviderVisibleVideoModelInputBlock(block) && !inputFormat.supportsVideo) {
-    return "video input";
+  if (isProviderVisibleVideoModelInputBlock(block)) {
+    if (!inputFormat.supportsVideo) return "video input";
+    if (options.apiFormat === "openai-responses") return "video input through the Responses API";
   }
   return undefined;
 }

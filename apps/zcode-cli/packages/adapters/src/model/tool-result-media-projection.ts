@@ -59,7 +59,10 @@ export function toolResultHasVideoMedia(content: ModelMessageContent): boolean {
  * Producer canonical order is image-first（raster 在前、image_ref 紧随其后）。
  * 配对查找从 image 向后读取其 authority，不依赖 provider 特殊截断行为。
  */
-type PairedTextOptions = Pick<ToolResultMediaProjectionOptions, "stripMedia" | "inputFormat">;
+type PairedTextOptions = Pick<
+  ToolResultMediaProjectionOptions,
+  "apiFormat" | "stripMedia" | "inputFormat"
+>;
 
 function isPairedTextBlock(
   content: ModelMessageContentBlock[],
@@ -99,7 +102,7 @@ function pairedTextIndexes(
 
 export function toStructuredToolResultText(
   content: ModelMessageContent,
-  options: Pick<ToolResultMediaProjectionOptions, "inputFormat"> = {},
+  options: Pick<ToolResultMediaProjectionOptions, "apiFormat" | "inputFormat"> = {},
 ): string {
   if (typeof content === "string") return content;
   const paired = pairedTextIndexes(content, options);
@@ -108,7 +111,11 @@ export function toStructuredToolResultText(
       // 配对文本随 media 一起延后（见 toToolResultMediaUserParts），这里省略
       // 以免模型在同一次请求里看到两份引用文本。
       if (paired.has(index)) return { type: "text", text: "" };
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
+      const unsupportedText = unsupportedInputMediaText(
+        block,
+        options.inputFormat,
+        options.apiFormat,
+      );
       return unsupportedText ? { type: "text", text: unsupportedText } : block;
     }),
   );
@@ -149,13 +156,23 @@ export function toToolResultMediaUserParts(
   return parts.length > 1 ? parts : [];
 }
 
+function isUnsupportedInputMedia(
+  block: ModelMessageContentBlock,
+  options: ToolResultMediaProjectionOptions,
+): boolean {
+  return (
+    options.inputFormat !== undefined &&
+    getUnsupportedModelInputMediaKind(block, options.inputFormat, options) !== undefined
+  );
+}
+
 function contentBlockToUserMediaParts(
   block: ModelMessageContentBlock,
   options: ToolResultMediaProjectionOptions,
 ): AiSdkUserContentParts {
   switch (block.type) {
     case "image": {
-      if (options.inputFormat && getUnsupportedModelInputMediaKind(block, options.inputFormat)) {
+      if (isUnsupportedInputMedia(block, options)) {
         return [];
       }
       const data = dataUrlToDataContent(block.dataUrl);
@@ -164,7 +181,7 @@ function contentBlockToUserMediaParts(
     }
 
     case "video": {
-      if (options.inputFormat && getUnsupportedModelInputMediaKind(block, options.inputFormat)) {
+      if (isUnsupportedInputMedia(block, options)) {
         return [];
       }
       const data = dataUrlToDataContent(block.dataUrl);
@@ -175,7 +192,7 @@ function contentBlockToUserMediaParts(
 
     case "file": {
       if (block.text !== undefined && block.text.length > 0) return [];
-      if (options.inputFormat && getUnsupportedModelInputMediaKind(block, options.inputFormat)) {
+      if (isUnsupportedInputMedia(block, options)) {
         return [];
       }
       const data = block.dataUrl ? dataUrlToDataContent(block.dataUrl) : undefined;

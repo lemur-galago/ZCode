@@ -218,7 +218,7 @@ function contentBlockToAiSdkToolResultParts(
       return [];
 
     case "image": {
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
+      const unsupportedText = unsupportedMediaText(block, options);
       if (unsupportedText) {
         return [
           {
@@ -237,7 +237,7 @@ function contentBlockToAiSdkToolResultParts(
     }
 
     case "video": {
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
+      const unsupportedText = unsupportedMediaText(block, options);
       if (unsupportedText) {
         return [
           {
@@ -256,7 +256,7 @@ function contentBlockToAiSdkToolResultParts(
       if (block.text !== undefined && block.text.length > 0) {
         return [{ type: "text", text: block.text }];
       }
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
+      const unsupportedText = unsupportedMediaText(block, options);
       if (unsupportedText) {
         return [
           {
@@ -470,6 +470,13 @@ function resolveApiFormat(options: AiSdkMessageTransformOptions): string | undef
   return typeof apiFormat === "string" ? apiFormat : undefined;
 }
 
+function unsupportedMediaText(
+  block: ModelMessageContentBlock,
+  options: AiSdkMessageTransformOptions,
+): string | undefined {
+  return unsupportedInputMediaText(block, options.inputFormat, resolveApiFormat(options));
+}
+
 function projectToolNameForProvider(
   toolName: unknown,
   options: AiSdkMessageTransformOptions,
@@ -540,7 +547,7 @@ function contentBlockToAiSdkUserParts(
       if (options.stripMedia) {
         return [{ type: "text", text: modelMessageContentToText([block]) }];
       }
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
+      const unsupportedText = unsupportedMediaText(block, options);
       if (unsupportedText) {
         return [
           {
@@ -565,7 +572,7 @@ function contentBlockToAiSdkUserParts(
       if (options.stripMedia) {
         return [{ type: "text", text: modelMessageContentToText([block]) }];
       }
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
+      const unsupportedText = unsupportedMediaText(block, options);
       if (unsupportedText) {
         return [
           {
@@ -595,7 +602,7 @@ function contentBlockToAiSdkUserParts(
       if (options.stripMedia) {
         return [{ type: "text", text: modelMessageContentToText([block]) }];
       }
-      const unsupportedText = unsupportedInputMediaText(block, options.inputFormat);
+      const unsupportedText = unsupportedMediaText(block, options);
       if (unsupportedText) {
         return [
           {

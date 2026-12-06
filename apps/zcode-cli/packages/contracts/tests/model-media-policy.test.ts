@@ -62,6 +62,34 @@ describe("model input media policy", () => {
       getUnsupportedModelInputMediaKind(video, createInputFormat({ supportsVideo: false })),
     ).toBe("video input");
   });
+
+  it("treats video as unsupported on the OpenAI Responses API for a model that allows it", () => {
+    const video = {
+      type: "video" as const,
+      mediaType: "video/mp4",
+      dataUrl: "data:video/mp4;base64,dmlkZW8=",
+      source: {
+        id: "video-1",
+        kind: "inline" as const,
+        mimeType: "video/mp4",
+        placeholder: "demo.mp4",
+      },
+    };
+    const capable = createInputFormat({ supportsVideo: true });
+
+    expect(getUnsupportedModelInputMediaKind(video, capable)).toBeUndefined();
+    for (const apiFormat of ["openai-chat-completions", "anthropic-messages"]) {
+      expect(getUnsupportedModelInputMediaKind(video, capable, { apiFormat })).toBeUndefined();
+    }
+    expect(
+      getUnsupportedModelInputMediaKind(video, capable, { apiFormat: "openai-responses" }),
+    ).toBe("video input through the Responses API");
+    expect(
+      createUnsupportedModelInputMediaText(video, "video input through the Responses API"),
+    ).toBe(
+      "[Attached video/mp4: demo.mp4]\n[Media omitted from provider request because the selected model does not support video input through the Responses API.]",
+    );
+  });
 });
 
 describe("PDF page limit reference text", () => {
