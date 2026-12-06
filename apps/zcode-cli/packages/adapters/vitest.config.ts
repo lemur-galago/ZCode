@@ -8,5 +8,7 @@ export default defineConfig({
     // of the suite. Four workers take the same wall-clock time, and the timeouts leave room for a
     // cold seed of the plugins, which alone costs seconds on such a host.
     ...(process.platform === "win32" ? { hookTimeout: 30_000, maxWorkers: 4, testTimeout: 30_000 } : {}),
+    // Local patch (test-home-isolation): a temporary home directory, see tests/setup/temp-home.ts.
+    setupFiles: ["./tests/setup/temp-home.ts"],
   },
 });
