@@ -97,6 +97,9 @@ export const runTuiCommand = async (
             // Local patch (adddir-command): seed the composer folder badge with
             // the process-level additional working directories.
             initialWorkingDirectories: metadata.workingDirectories,
+            // Local patch (terminal-title): a session resumed before the first
+            // frame reports no event for its title; the tab starts with it.
+            initialSessionTitle: metadata.sessionTitle,
             // Local patch (composer-mouse-resize): the field starts at the size
             // it was last dragged to.
             initialComposerRows: layout?.composerRows,

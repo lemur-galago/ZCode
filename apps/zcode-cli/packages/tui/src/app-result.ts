@@ -44,6 +44,9 @@ type TuiApplyResultInput = {
   // Local patch (adddir-command): live additional working directories for the
   // composer folder badge.
   setWorkingDirectories: React.Dispatch<React.SetStateAction<readonly string[]>>;
+  // Local patch (terminal-title): a result which names its session moves the
+  // tab of the terminal to it.
+  setSessionTitle?: (title: string) => void;
   setTodos: React.Dispatch<React.SetStateAction<TodoItem[]>>;
   setTraceId: (traceId: string | undefined) => void;
   setUsage: React.Dispatch<React.SetStateAction<ModelUsageSummary | undefined>>;
@@ -67,6 +70,9 @@ export function useTuiApplyResult(input: TuiApplyResultInput) {
       // Local patch (adddir-command): metadata always carries the live list,
       // so /adddir, /new and /resume all refresh the folder badge.
       if (result.workingDirectories) input.setWorkingDirectories(result.workingDirectories);
+      // Local patch (terminal-title): /new and /resume name the session they
+      // switch to in their result.
+      if (result.sessionTitle !== undefined) input.setSessionTitle?.(result.sessionTitle);
       input.setMessages((current) =>
         appendAgentResult(current, result, { workspaceDirectory: input.workspaceDirectory }),
       );

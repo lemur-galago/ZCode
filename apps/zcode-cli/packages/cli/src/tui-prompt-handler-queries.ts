@@ -27,6 +27,9 @@ export async function readTuiSessionMetadata(
     effortOptions: (await listAppEffortOptions(app)) ?? [],
     loginRequired: !modelOptions.some((model) => !model.disabledReason),
     workingDirectories: workingDirectories?.additionalWorkingDirectories() ?? [],
+    // Local patch (terminal-title): a session resumed before the first frame
+    // reports no event for its title; the TUI starts with it instead.
+    sessionTitle: await app.getSessionTitle?.(),
   };
 }
 

@@ -6,6 +6,7 @@ import React from "react";
 import { TuiApp } from "./app.js";
 import { TuiStartupScreen } from "./app-startup.js";
 import { createSelectionCopyHandler, hasCopyableSelectionText } from "./app-copy.js";
+import { createTerminalTitleWriter } from "./app-terminal-title.js";
 import { installDoubleClickSelection } from "./app-double-click-select.js";
 import { installPersistentSelection } from "./app-persistent-selection.js";
 import { installThemeSelectionColors } from "./app-selection-colors.js";
@@ -24,6 +25,13 @@ export const runTui = async (options: TuiOptions): Promise<number> => {
     options.stderr.write(`${copy.tui.terminal.requiresInteractive}\n`);
     return 1;
   }
+
+  // Local patch (terminal-title): the tab of the terminal shows the title of
+  // the session. The name of the product goes out at once, before the first
+  // frame; the title of the session replaces it.
+  const setTerminalTitle =
+    options.setTerminalTitle ?? createTerminalTitleWriter(options.stdout);
+  setTerminalTitle(undefined);
 
   const startupThemeMode = resolveTuiThemeMode(options.theme, null);
   setActiveTuiThemeMode(startupThemeMode);
@@ -57,7 +65,7 @@ export const runTui = async (options: TuiOptions): Promise<number> => {
     targetFps: 30,
     useMouse: true,
   });
-  return runTuiWithRenderer(options, renderer);
+  return runTuiWithRenderer({ ...options, setTerminalTitle }, renderer);
 };
 
 /** Renderer lifecycle shared by the interactive entrypoint and native terminal tests. */

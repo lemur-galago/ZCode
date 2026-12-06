@@ -57,6 +57,9 @@ type SessionEventHandlers = {
   modifiedFileToolCallIds?: Set<string>;
   toolNamesById: Map<string, string>;
   workspaceDirectory?: string;
+  // Local patch (terminal-title): the tab of the terminal follows the title of
+  // the session, which every change of it reports as an event.
+  setSessionTitle?: (title: string) => void;
 };
 
 export function applySessionEventToState(
@@ -191,6 +194,13 @@ export function applySessionEventToState(
       handlers.setStatus(copy.status.sessionResumed);
       handlers.setQueuedInputs?.([]);
       break;
+    // Local patch (terminal-title): the first input, the generated title and a
+    // rename all come as this event. An event without a title says nothing.
+    case SessionEventType.SessionTitleUpdated: {
+      const title = stringField(payload, "title");
+      if (title !== undefined) handlers.setSessionTitle?.(title);
+      break;
+    }
     case SessionEventType.SessionCompacted:
       handlers.setStatus(copy.status.compacted);
       break;

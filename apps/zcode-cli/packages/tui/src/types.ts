@@ -43,6 +43,8 @@ export type TuiSessionMetadata = Pick<
   | "effortOptions"
   | "loginRequired"
   | "workingDirectories"
+  // Local patch (terminal-title).
+  | "sessionTitle"
 >;
 
 export type TuiSwitchableMode = Extract<
@@ -85,6 +87,11 @@ export type TuiReadClipboardImage = (options?: {
 }) => Promise<TuiClipboardImage | null>;
 
 export type TuiWriteClipboardText = (text: string) => Promise<void> | void;
+
+// Local patch (terminal-title): names the session in the title of the
+// terminal, which the tab of the IDE shows; a title without text names the
+// product.
+export type TuiSetTerminalTitle = (title: string | undefined) => void;
 
 // Local patch (composer-mouse-resize): the layout of the TUI the host keeps
 // between runs - today the size the composer frame was dragged to, in rows
@@ -200,6 +207,9 @@ export type TuiSubmitPromptResult = {
   }>;
   selection?: TuiSelection;
   sessionId?: string;
+  // Local patch (terminal-title): the title of the session a result names -
+  // /new and /resume do -; the changes of the title come as events.
+  sessionTitle?: string;
   thoughtLevel?: string;
   traceId?: string;
   turnId?: string;
@@ -376,6 +386,9 @@ export type TuiOptions = {
   // Local patch (adddir-command): additional working directories for this
   // process; shown as a count next to the composer folder badge.
   initialWorkingDirectories?: readonly string[];
+  // Local patch (terminal-title): the title of the session the TUI starts
+  // with; one resumed before the first frame reports no event for it.
+  initialSessionTitle?: string;
   loginRequired?: boolean;
   locale?: SupportedLocale;
   theme?: UiThemePreference;
@@ -425,6 +438,9 @@ export type TuiOptions = {
   // Local patch (composer-mouse-resize): keeps the size the composer frame is
   // dragged to for the next run; without it the size lasts for the session.
   writeLayout?: TuiWriteLayout;
+  // Local patch (terminal-title): where the title of the session goes; the
+  // interactive entrypoint writes it to the terminal, a host may collect it.
+  setTerminalTitle?: TuiSetTerminalTitle;
 };
 
 export type TuiStartupOptions = Pick<
@@ -436,6 +452,8 @@ export type TuiStartupOptions = Pick<
   // Local patch (sidebar-mouse-resize).
   | "initialSidebarWidth"
   | "initialWorkingDirectories"
+  // Local patch (terminal-title).
+  | "initialSessionTitle"
   | "loginRequired"
   | "locale"
   | "theme"

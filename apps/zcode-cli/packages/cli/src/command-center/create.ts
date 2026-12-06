@@ -344,6 +344,9 @@ export function createCommandCenter(deps: CommandCenterDeps): TuiSubmitPrompt {
           resetSessionProjection: true,
           response: formatNewSessionResult(app.sessionId),
           sessionId: app.sessionId,
+          // Local patch (terminal-title): the new session has no title yet; the
+          // result says so, and the tab stops naming the previous session.
+          sessionTitle: await app.getSessionTitle?.(),
           thoughtLevel: app.getThoughtLevel?.(),
           traceId: app.traceId,
         };
@@ -394,6 +397,10 @@ export function createCommandCenter(deps: CommandCenterDeps): TuiSubmitPrompt {
             }
           : {}),
         response: formatResumeResult(app.sessionId, result),
+        // Local patch (terminal-title): the title event of the resumed session
+        // is already in its journal, so no event repeats it. Read after the
+        // resume: it is the title of the session at rest.
+        sessionTitle: await app.getSessionTitle?.(),
         thoughtLevel: app.getThoughtLevel?.(),
         traceId: result.traceId ?? app.traceId,
       };

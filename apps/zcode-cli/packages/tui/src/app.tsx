@@ -245,6 +245,18 @@ export function TuiApp({
     [setDraftValue, setInputCursorToEndVersion, setStatus],
   );
 
+  // Local patch (terminal-title): the title of the session names the tab of
+  // the terminal. A resumed session brings its title at the start; every
+  // change of it comes as an event, and /new and /resume name the session they
+  // switch to in their result.
+  const [sessionTitle, setSessionTitle] = useState<string | undefined>(
+    options.initialSessionTitle,
+  );
+  const setTerminalTitle = options.setTerminalTitle;
+  useEffect(() => {
+    setTerminalTitle?.(sessionTitle);
+  }, [sessionTitle, setTerminalTitle]);
+
   const applyResult = useTuiApplyResult({
     fallback: { locale, loginRequired, mode, model },
     modifiedFileToolCallIds: modifiedFileToolCallIdsRef.current,
@@ -264,6 +276,8 @@ export function TuiApp({
     setNetworkRequests,
     setQueuedInputs,
     setSelection,
+    // Local patch (terminal-title).
+    setSessionTitle,
     setStatus,
     setThoughtLevel,
     setTodos,
@@ -295,6 +309,8 @@ export function TuiApp({
     setModifiedFiles,
     setNetworkRequests,
     setQueuedInputs,
+    // Local patch (terminal-title).
+    setSessionTitle,
     setStatus,
     setTodos,
     setUsage,

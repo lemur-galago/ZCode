@@ -397,6 +397,34 @@ describe("session facade model selection", () => {
   });
 });
 
+// Local patch (terminal-title): the tab of a terminal shows the title of the
+// session. Its changes reach the TUI as events, but a session resumed from the
+// disk reports none while its title event is already in the journal: the
+// title is read from the store of the session.
+describe("session facade title", () => {
+  it("reads the title of its own session from the store", async () => {
+    const getSession = vi.fn(async (sessionID: string) =>
+      sessionID === "titled-session" ? { title: "The title of the session" } : null,
+    );
+    const facade = createSessionFacade({
+      configResult: { config: DefaultRuntimeConfig },
+      sessionId: "titled-session",
+      sessionStore: { getSession },
+    } as never);
+    await expect(facade.getSessionTitle?.()).resolves.toBe("The title of the session");
+    expect(getSession).toHaveBeenCalledOnce();
+    expect(getSession).toHaveBeenCalledWith("titled-session");
+  });
+
+  it("gives an empty title for a session which is not in the store yet", async () => {
+    const facade = createSessionFacade({
+      configResult: { config: DefaultRuntimeConfig },
+      sessionId: "fresh-session",
+      sessionStore: { getSession: async () => null },
+    } as never);
+    await expect(facade.getSessionTitle?.()).resolves.toBe("");
+  });
+});
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
   const promise = new Promise<T>((settle) => {

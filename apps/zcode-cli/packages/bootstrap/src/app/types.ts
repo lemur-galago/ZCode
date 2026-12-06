@@ -404,6 +404,12 @@ export interface ZCodeApp {
   getDefaultThoughtLevel(): string | undefined;
   getThoughtLevel(): string | undefined;
   loadSessionTranscript(): Promise<SessionTranscriptMessage[]>;
+  /**
+   * Local patch (terminal-title): the title of the session as its store holds
+   * it, empty until the session is stored. A resumed session reports no event
+   * for a title which is already in its journal.
+   */
+  getSessionTitle?(): Promise<string>;
   readSubagents(input?: {
     endedCursor?: string;
     endedLimit?: number;

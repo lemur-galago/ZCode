@@ -72,6 +72,8 @@ type SessionFacade = Pick<
   | "getModel"
   | "getCurrentModelOption"
   | "getModelOption"
+  // Local patch (terminal-title).
+  | "getSessionTitle"
   | "getLocale"
   | "getDefaultThoughtLevel"
   | "getThoughtLevel"
@@ -353,6 +355,12 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
         sessionId: deps.sessionId,
         sessionStore: deps.sessionStore,
       }),
+    // Local patch (terminal-title): the tab of the terminal shows the title of
+    // the session. Its changes are events, but a session resumed from the disk
+    // reports none while its title event is already in the journal, so the
+    // title is read from the store. Empty until the session is stored.
+    getSessionTitle: async () =>
+      (await deps.sessionStore.getSession(deps.sessionId))?.title ?? "",
     ...createSubagentObservation(deps),
     readTodos: async () => deps.sessionStore.readTodos({ sessionID: deps.sessionId }),
     readTarget: readTargetWithInterruptedRunRecovery,
