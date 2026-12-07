@@ -214,6 +214,8 @@ export interface TuiCopy {
     compactFailed: string;
     compacted: string;
     compacting: string;
+    // Local patch (compact-while-running).
+    compactRunning: string;
     interruptedStreamDiscarded: string;
     modelCalling: string;
     permissionRequested(toolName: string): string;

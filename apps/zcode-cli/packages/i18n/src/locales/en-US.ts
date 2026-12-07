@@ -277,6 +277,9 @@ Slash Commands:
       compactFailed: "Context compression failed.",
       compacted: "Conversation compacted.",
       compacting: "Compressing context...",
+      // Local patch (compact-while-running): a /compact which came while a
+      // compaction runs is refused on the spot; the status row says why.
+      compactRunning: "Context compression is already running.",
       interruptedStreamDiscarded: "Interrupted model stream discarded.",
       modelCalling: "Calling model...",
       permissionRequested: (toolName) => `Permission requested for ${toolName}.`,

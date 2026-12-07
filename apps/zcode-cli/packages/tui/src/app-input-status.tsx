@@ -111,6 +111,10 @@ type InputActiveStatusOptions = {
   // armed one. It only matters with a click handler: then the caption asks to
   // confirm instead of naming the command.
   statusCompactArmed?: boolean;
+  // Local patch (compact-while-running): whether a compaction runs. Then the
+  // button is dim and takes no click, armed or not: a /compact now would
+  // only be refused.
+  statusCompactUnavailable?: boolean;
   onStatusMemoryMouseDown?: StatusMouseHandler;
   onStatusQuotaMouseDown?: StatusMouseHandler;
 };
@@ -140,6 +144,7 @@ export function InputActiveStatus({
   onStatusEffortMouseDown,
   onStatusCompactMouseDown,
   statusCompactArmed,
+  statusCompactUnavailable,
   onStatusMemoryMouseDown,
   onStatusQuotaMouseDown,
 }: {
@@ -159,6 +164,8 @@ export function InputActiveStatus({
   onStatusCompactMouseDown?: StatusMouseHandler;
   // Local patch (status-compact-confirm).
   statusCompactArmed?: boolean;
+  // Local patch (compact-while-running).
+  statusCompactUnavailable?: boolean;
   onStatusMemoryMouseDown?: StatusMouseHandler;
   onStatusQuotaMouseDown?: StatusMouseHandler;
 }): React.ReactElement {
@@ -175,6 +182,7 @@ export function InputActiveStatus({
       onStatusEffortMouseDown,
       onStatusCompactMouseDown,
       statusCompactArmed,
+      statusCompactUnavailable,
       onStatusMemoryMouseDown,
       onStatusQuotaMouseDown,
     });
@@ -192,6 +200,7 @@ export function InputActiveStatus({
     onStatusEffortMouseDown,
     onStatusCompactMouseDown,
     statusCompactArmed,
+    statusCompactUnavailable,
     onStatusMemoryMouseDown,
     onStatusQuotaMouseDown,
   });
@@ -210,6 +219,7 @@ function InputActiveStatusContent({
   onStatusEffortMouseDown,
   onStatusCompactMouseDown,
   statusCompactArmed,
+  statusCompactUnavailable,
   onStatusMemoryMouseDown,
   onStatusQuotaMouseDown,
 }: {
@@ -227,6 +237,8 @@ function InputActiveStatusContent({
   onStatusCompactMouseDown?: StatusMouseHandler;
   // Local patch (status-compact-confirm).
   statusCompactArmed?: boolean;
+  // Local patch (compact-while-running).
+  statusCompactUnavailable?: boolean;
   onStatusMemoryMouseDown?: StatusMouseHandler;
   onStatusQuotaMouseDown?: StatusMouseHandler;
 }): React.ReactElement {
@@ -242,6 +254,7 @@ function InputActiveStatusContent({
     onStatusEffortMouseDown,
     onStatusCompactMouseDown,
     statusCompactArmed,
+    statusCompactUnavailable,
     onStatusMemoryMouseDown,
     onStatusQuotaMouseDown,
   });
@@ -433,7 +446,13 @@ export function inputActiveStatusRow(
           rightGroup.badge ? STATUS_COMPACT_BADGE_GAP : STATUS_RIGHT_GROUP_GAP,
         )
       : null,
-    rightGroup?.compact
+    // Local patch (compact-while-running): while a compaction runs the button
+    // keeps its cells, dim, and is no target; it does not ask to confirm
+    // either, as a /compact now would only be refused.
+    rightGroup?.compact && options.statusCompactUnavailable === true
+      ? h("text", { style: { fg: palette.muted, flexShrink: 0 } }, STATUS_COMPACT_LABEL)
+      : null,
+    rightGroup?.compact && options.statusCompactUnavailable !== true
       ? h(
           "text",
           {

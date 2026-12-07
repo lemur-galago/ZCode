@@ -274,6 +274,8 @@ Slash Commands:
       compactFailed: "上下文压缩失败。",
       compacted: "对话已压缩。",
       compacting: "正在压缩上下文...",
+      // Local patch (compact-while-running).
+      compactRunning: "上下文压缩已在进行中。",
       interruptedStreamDiscarded: "已丢弃中断的模型流。",
       modelCalling: "正在调用模型...",
       permissionRequested: (toolName) => `正在请求 ${toolName} 权限。`,

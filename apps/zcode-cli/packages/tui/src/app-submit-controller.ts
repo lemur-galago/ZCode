@@ -1,6 +1,7 @@
 import React from "react";
 import type { ModelSelection } from "@zcode/shared";
 import type { SessionEvent, TurnId } from "@zcode/contracts";
+import { compactCommandFromText } from "./app-compact-timeline.js";
 import { submitDuringActiveTurn, submitIdleTurn } from "./app-submit.js";
 import type {
   DraftAttachment,
@@ -17,6 +18,11 @@ export function useSubmitValue(input: {
   applyResult: (result: TuiSubmitPromptResult, preserveTurnState?: boolean) => void;
   applySessionEvent: (event: SessionEvent) => void;
   busy: boolean;
+  // Local patch (compact-while-running): whether the last compaction of the
+  // transcript is running, and the status a /compact is refused with while
+  // one does.
+  compactionRunning: boolean;
+  compactRunningStatus: string;
   draftAttachmentsRef: React.MutableRefObject<DraftAttachment[]>;
   emptyPromptStatus: string;
   // Local patch (stream-coalesce): lands the buffered stream deltas first.
@@ -58,6 +64,22 @@ export function useSubmitValue(input: {
       input.flushStream?.();
 
       if (input.busy) {
+        // Local patch (compact-while-running): a compaction runs, and its
+        // turn takes no input into itself. Sent now, the command would be
+        // queued by the runtime: the row "/compact" would hang in the panel
+        // of the queue until the compaction is over, and then come back into
+        // the composer - the terminal client has no one to take a command
+        // out of that queue. It is refused on the spot instead: nothing goes
+        // to the runtime, the text stays in the composer, and the status row
+        // says why. With attachments the text is a message, as it always was.
+        if (
+          input.compactionRunning &&
+          input.draftAttachmentsRef.current.length === 0 &&
+          compactCommandFromText(text) !== undefined
+        ) {
+          input.setStatus(input.compactRunningStatus);
+          return;
+        }
         await submitDuringActiveTurn({
           activeTurnId: input.activeTurnId,
           applyResult: input.applyResult,

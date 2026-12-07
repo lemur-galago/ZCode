@@ -204,6 +204,20 @@ export function isRunningCompactTimelineStatus(status: TimelineMessage["status"]
   return status === "started" || status === "retrying";
 }
 
+// Local patch (compact-while-running): whether the last compaction of the
+// transcript is still running. A compaction only runs inside a turn, and its
+// row is closed by the event which ends it, so the last row says whether one
+// is in flight. An earlier row which stayed open for want of its event is of
+// no account once a later compaction has its row.
+export function isCompactionRunning(messages: readonly Message[]): boolean {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const timeline = messages[index]?.timeline;
+    if (timeline?.type !== "context_compaction") continue;
+    return isRunningCompactTimelineStatus(timeline.status);
+  }
+  return false;
+}
+
 // Local patch (compact-progress): the seconds the operation has taken. A
 // running row counts up to the given moment; a row which is over counts to
 // its end. Nothing is counted without the moment the operation began.

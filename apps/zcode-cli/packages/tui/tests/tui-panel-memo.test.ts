@@ -22,7 +22,7 @@ import {
   getActiveTuiThemeMode,
   setActiveTuiThemeMode,
 } from "../src/theme/index.js";
-import type { TuiEffortOption, TuiOptions } from "../src/types.js";
+import type { TuiEffortOption, TuiOptions, TuiPromptInput } from "../src/types.js";
 
 // Local patch (panel-memo): the sidebar and the composer area with its status
 // row were drawn on every landing of stream text, although nothing of theirs
@@ -68,11 +68,14 @@ test("the submit function is one object for the life of its hook and takes the i
   const prompts: string[] = [];
   const statuses: string[] = [];
   const seen: Array<(value: string) => Promise<void>> = [];
-  let setResolve!: (resolve: (value: string) => string) => void;
+  let setResolve!: React.Dispatch<React.SetStateAction<(value: string) => string>>;
   function Host() {
     // The initializer is lazy: a function state starts through a function of it.
+    // The type of the parameter is written out: against the two shapes the
+    // argument of the state may have, a function or one which makes it, the
+    // compiler finds no one type for the parameter to take.
     const [resolveSubmittedText, applyResolve] = React.useState<(value: string) => string>(
-      () => (value) => value,
+      () => (value: string): string => value,
     );
     setResolve = applyResolve;
     const attachments = React.useRef<DraftAttachment[]>([]);
@@ -82,11 +85,14 @@ test("the submit function is one object for the life of its hook and takes the i
       applyResult: () => undefined,
       applySessionEvent: () => undefined,
       busy: false,
+      // Local patch (compact-while-running).
+      compactionRunning: false,
+      compactRunningStatus: "Context compression is already running.",
       draftAttachmentsRef: attachments,
       emptyPromptStatus: "Type a prompt",
       messageInsertIndex: 0,
       options: {
-        submitPrompt: async (prompt) => {
+        submitPrompt: async (prompt: TuiPromptInput) => {
           prompts.push(JSON.stringify(prompt));
           return { response: "" };
         },
@@ -291,7 +297,7 @@ test("in the whole TUI a landing of stream text draws neither the sidebar nor th
           .join("")}`
       : undefined;
   /** The backgrounds on the frame row that shows the text. */
-  const backgrounds = (text: string): string[] => {
+  const backgrounds = (text: string): (string | undefined)[] => {
     const row = terminal.captureCharFrame().split("\n").findIndex((line) => line.includes(text));
     assert.ok(row >= 0, `the frame shows ${JSON.stringify(text)}`);
     const spans = (terminal.captureSpans() as unknown as { lines: Array<{ spans: Span[] }> }).lines[row]

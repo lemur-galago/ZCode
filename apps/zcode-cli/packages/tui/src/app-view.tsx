@@ -38,6 +38,8 @@ import type { SidebarEdge } from "./app-sidebar-resize.js";
 // Local patch (status-compact-confirm): the confirming state of the compact
 // button of the status row.
 import { useStatusCompactConfirm } from "./app-status-compact-confirm.js";
+// Local patch (compact-while-running): whether a compaction of the session runs.
+import { isCompactionRunning } from "./app-compact-timeline.js";
 import {
   type SidebarLayout,
   type SidebarSectionId,
@@ -214,8 +216,12 @@ export function AppView(props: {
   );
   // Local patch (status-compact-confirm): the confirming state of the compact
   // button of the status row. The view owns it, as it does for the queue.
+  // Local patch (compact-while-running): while a compaction runs the operation
+  // is taken away from the confirming state, as the read-only view takes it
+  // away: an armed button goes back at once, and the click arms nothing.
+  const compactionRunning = isCompactionRunning(props.messages);
   const compactConfirm = useStatusCompactConfirm(
-    readOnly ? undefined : props.onStatusCompactClick,
+    readOnly || compactionRunning ? undefined : props.onStatusCompactClick,
   );
   // Local patch (terminal-queue-fit): the field of the composer and the panel
   // leave each other their rows. The panel is sized from the rows the field
@@ -352,9 +358,12 @@ export function AppView(props: {
               // confirming state of the view, and the armed state tells which
               // caption the button draws. Without the operation there is no
               // button, as before.
+              // Local patch (compact-while-running): while a compaction runs
+              // the button is dim and takes no click, so nothing is armed.
               onStatusCompactClick:
                 readOnly || !props.onStatusCompactClick ? undefined : compactConfirm.click,
               compactConfirmArmed: compactConfirm.armed,
+              statusCompactUnavailable: compactionRunning,
               // Local patch (terminal-steer-send-now).
               onSendQueuedNow: readOnly ? undefined : props.onSendQueuedNow,
               // Local patch (terminal-queue-delete).
@@ -427,6 +436,9 @@ export function ComposerInputArea(props: {
   onStatusCompactClick?: () => void;
   // Local patch (status-compact-confirm).
   compactConfirmArmed?: boolean;
+  // Local patch (compact-while-running): a compaction runs; the button is dim
+  // and takes no click.
+  statusCompactUnavailable?: boolean;
   // Local patch (terminal-steer-send-now): the "send now" button of a row of the queue panel.
   onSendQueuedNow?: (pendingInputId: string) => void;
   // Local patch (terminal-queue-delete): the delete button of a row of the
@@ -585,6 +597,8 @@ export function ComposerInputArea(props: {
       // state of the view, which tells the row whether the button is armed.
       onStatusCompactMouseDown: props.onStatusCompactClick,
       statusCompactArmed: props.compactConfirmArmed,
+      // Local patch (compact-while-running).
+      statusCompactUnavailable: props.statusCompactUnavailable,
       // Local patch (process-memory-indicator).
       notice: props.statusNotice,
       processMemory: props.processMemory,

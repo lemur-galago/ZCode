@@ -42,6 +42,8 @@ import {
   type DirectoryPickerGate,
 } from "./app-directory-picker.js";
 import { useSidebarController } from "./app-sidebar-layout.js";
+// Local patch (compact-while-running).
+import { isCompactionRunning } from "./app-compact-timeline.js";
 // Local patch (terminal-queue-delete).
 import { removeQueuedInputs } from "./app-queued-inputs.js";
 import { createSelectionState } from "./app-selection-state.js";
@@ -354,6 +356,10 @@ export function TuiApp({
     applyResult,
     applySessionEvent,
     busy,
+    // Local patch (compact-while-running): a /compact is refused on the spot
+    // while a compaction runs.
+    compactionRunning: isCompactionRunning(messages),
+    compactRunningStatus: copy.tui.status.compactRunning,
     draftAttachmentsRef,
     emptyPromptStatus: copy.tui.input.typePrompt,
     // Local patch (stream-coalesce): the prompt is placed after the buffered deltas.
