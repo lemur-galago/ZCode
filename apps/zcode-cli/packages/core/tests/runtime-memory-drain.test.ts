@@ -27,13 +27,19 @@ describe("runtime Memory Extraction drain", () => {
     let finished = false;
     const draining = AgentRuntime.prototype.drainMemoryExtractions
       .call({ memoryExtractionScheduler: { drain: () => new Promise<void>(() => {}) } } as never)
-      .then(() => {
+      .finally(() => {
         finished = true;
       });
+    // Local patch (upstream-stale-tests): the bounded drain settles by rejecting at the deadline
+    // (it must not report the resources as released, see "reports an unresolved drain ..." in
+    // runtime-memory-extraction.test.ts), so the settlement is observed on both paths and the
+    // rejection is expected right away, before the timer fires. What the test preserves is the
+    // bound of the default: nothing before 60 s, settled at 60 s.
+    const rejected = expect(draining).rejects.toThrow("Memory extraction drain timed out");
     await vi.advanceTimersByTimeAsync(59_999);
     expect(finished).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
-    await draining;
+    await rejected;
     expect(finished).toBe(true);
   });
 

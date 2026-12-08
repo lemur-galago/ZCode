@@ -685,10 +685,12 @@ describe("subagent provider-visible prompt assembly", () => {
       expect(childToolNames).not.toContain("Edit");
       expect(childToolNames).not.toContain("Read");
       expect(permissionRequests).toHaveLength(1);
+      // Local patch (windows-workspace-tests): the Write handler resolves the target with the
+      // native path API, so the requested path joins the memory root natively as well.
       expect(permissionRequests[0]).toMatchObject({
         input: {
           content: "Keep reviews concise.",
-          file_path: `${memoryRoot}/review-style.md`,
+          file_path: join(memoryRoot, "review-style.md"),
         },
         mode: "build",
         toolName: "Write",

@@ -151,7 +151,9 @@ describe("prompt attachment provider content order", () => {
   });
 
   describe("PDF attachment page count", () => {
-    const path = "/tmp/project/report.pdf";
+    // Local patch (windows-workspace-tests): the relative attachment path is resolved against
+    // the working directory with the native path API, so the expected path is native too.
+    const path = join(resolve("/tmp/project"), "report.pdf");
     const pdfBytes = Buffer.from("%PDF-1.7\\nbody");
     const traceContext = { traceId: "trace_pdf_page_count" };
 

@@ -1,5 +1,5 @@
 import { readdir, readFile } from "node:fs/promises";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = join(import.meta.dirname, "..", "..", "..");
@@ -18,6 +18,10 @@ const allowedNetworkBoundaryFiles = new Set([
   "packages/adapters/src/network/proxy-fetch.ts",
   // MCP 的局部 fetch 由 createNetworkProxyFetch 注入，仅包裹网络观测范围，不直接使用全局 fetch。
   "packages/adapters/src/mcp/network.ts",
+  // Local patch (upstream-stale-tests): a local listener (createServer on a UDS or a named pipe)
+  // whose upstream requests use the fetch injected by the caller, like localhost-callback.ts;
+  // the entry was never added when the file was, so the test reported the file on every host.
+  "packages/bootstrap/src/official-command-endpoint/endpoint.ts",
   "packages/cli/src/provider-runtime-env.ts",
   // WebFetch 工具只读取 node:http 状态码，真实请求由注入的执行端口完成。
   "packages/core/src/tool/handlers/webfetch.ts",
@@ -75,15 +79,22 @@ describe("core I/O boundaries", () => {
         packageSourceRoots.map((root) => collectTypeScriptFiles(join(repoRoot, root))),
       )
     ).flat();
+    // Local patch (windows-workspace-tests): opening an uncached file costs milliseconds on a
+    // slow disk, and 1500 awaited opens one after another reached the default timeout in a full
+    // run; the same files are read concurrently, and the scan gets a timeout that covers a cold
+    // file cache under the load of a whole suite.
+    const contents = await Promise.all(files.map((file) => readFile(file, "utf8")));
     const violations: string[] = [];
 
-    for (const file of files) {
-      const relativePath = relative(repoRoot, file);
+    for (const [index, file] of files.entries()) {
+      // Local patch (windows-workspace-tests): relative() keeps the native separator on Windows,
+      // while the allow-list is written with "/", so without the split nothing on it ever matched.
+      const relativePath = relative(repoRoot, file).split(sep).join("/");
       if (allowedNetworkBoundaryFiles.has(relativePath)) {
         continue;
       }
 
-      const content = await readFile(file, "utf8");
+      const content = contents[index]!;
       if (
         /\bfetch\s*\(/.test(content) ||
         /\bhttps?\.request\s*\(/.test(content) ||
@@ -94,5 +105,5 @@ describe("core I/O boundaries", () => {
     }
 
     expect(violations).toEqual([]);
-  });
+  }, 30_000);
 });

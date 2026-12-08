@@ -13320,6 +13320,11 @@ describe("AgentRuntime tool loop", () => {
     async (fault) => {
       const { writeToolEntry } = await import("../src/tool/handlers/write.js");
       const sessionId = createSessionId(`inflight-${fault}`);
+      // Local patch (windows-workspace-tests): the Write tool resolves the model's path against
+      // the working directory with the native path API, so the fixture uses native paths as well.
+      const work = resolve("/work");
+      const fileA = join(work, "a");
+      const fileB = join(work, "b");
       const eventStore = createTestSessionEventStore();
       const sessionStore = new RecordingSessionStore();
       const artifactStore = new RecordingArtifactStore();
@@ -13338,18 +13343,18 @@ describe("AgentRuntime tool loop", () => {
       const read = fs.readTextFile.bind(fs);
       let ioFailed = false;
       fs.readTextFile = async (request) => {
-        if (ioFailed && fault === "io-unknown" && request.path === "/work/b")
+        if (ioFailed && fault === "io-unknown" && request.path === fileB)
           throw new Error("READ_BACK_FAILED");
         return read(request);
       };
       fs.writeTextFile = async (request) => {
-        if (request.path === "/work/b") {
+        if (request.path === fileB) {
           entered();
           await gate;
         }
-        if (request.path === "/work/b" && fault === "io-before") throw new Error("BEFORE_WRITE");
+        if (request.path === fileB && fault === "io-before") throw new Error("BEFORE_WRITE");
         const result = await write(request);
-        if (request.path === "/work/b" && (fault === "io-after" || fault === "io-unknown")) {
+        if (request.path === fileB && (fault === "io-after" || fault === "io-unknown")) {
           ioFailed = true;
           throw new Error("AFTER_WRITE");
         }
@@ -13380,7 +13385,7 @@ describe("AgentRuntime tool loop", () => {
                     {
                       id: `write-${calls}`,
                       name: "Write",
-                      input: { file_path: calls === 1 ? "/work/a" : "/work/b", content: "new\n" },
+                      input: { file_path: calls === 1 ? fileA : fileB, content: "new\n" },
                     },
                   ]
                 : [],
@@ -13390,7 +13395,7 @@ describe("AgentRuntime tool loop", () => {
       });
       const runtime = createTestAgentRuntime(
         sessionId,
-        { mode: "yolo", workingDirectory: "/work" },
+        { mode: "yolo", workingDirectory: work },
         {
           eventStore,
           sessionStore,
@@ -13433,7 +13438,7 @@ describe("AgentRuntime tool loop", () => {
       });
       const cold = createTestAgentRuntime(
         sessionId,
-        { mode: "yolo", workingDirectory: "/work" },
+        { mode: "yolo", workingDirectory: work },
         {
           eventStore: createTestSessionEventStore(),
           sessionStore,
@@ -13447,14 +13452,14 @@ describe("AgentRuntime tool loop", () => {
         const preview = await target.previewWorkspaceFileRewind({ targetTurnId: turnId });
         expect(preview.canApply).toBe(fault !== "events" && fault !== "io-unknown");
         if (fault === "stop")
-          expect(preview.safeFiles.map((file) => file.path).sort()).toEqual(["/work/a", "/work/b"]);
+          expect(preview.safeFiles.map((file) => file.path).sort()).toEqual([fileA, fileB]);
         else if (fault === "events" || fault === "io-unknown")
           expect((await target.applyWorkspaceFileRewind({ targetTurnId: turnId })).applied).toBe(
             false,
           );
       }
       expect(Object.fromEntries(fs.files)).toEqual(
-        fault === "io-before" ? { "/work/a": "new\n" } : { "/work/a": "new\n", "/work/b": "new\n" },
+        fault === "io-before" ? { [fileA]: "new\n" } : { [fileA]: "new\n", [fileB]: "new\n" },
       );
       if (fault === "stop") {
         expect((await cold.applyWorkspaceFileRewind({ targetTurnId: turnId })).applied).toBe(true);
@@ -14335,14 +14340,22 @@ describe("AgentRuntime tool loop", () => {
     "rewinds mixed ApplyPatch deletions and moves (%s)",
     async (kind) => {
       const sessionId = createSessionId("runtime-patch-delete-" + kind);
+      // Local patch (windows-workspace-tests): ApplyPatch resolves the paths of the patch against
+      // the working directory with the native path API, so the fixture and the expected paths of
+      // the changes are native paths as well.
+      const work = resolve("/work");
+      const fileA = join(work, "a.txt");
+      const fileB = join(work, "b.txt");
+      const fileC = join(work, "c.txt");
+      const fileD = join(work, "d.txt");
       const eventStore = createTestSessionEventStore();
       const artifactStore = new RecordingArtifactStore();
       const sessionStore = new RecordingSessionStore();
       const content = kind === "empty" ? "" : "before\n";
       const initial = {
-        "/work/b.txt": content,
-        "/work/c.txt": "source\n",
-        ...(kind === "empty" ? { "/work/d.txt": "destination\n" } : {}),
+        [fileB]: content,
+        [fileC]: "source\n",
+        ...(kind === "empty" ? { [fileD]: "destination\n" } : {}),
       };
       const fileSystemPort = new MemoryFileSystem(initial);
       const registry = createToolRegistry();
@@ -14359,9 +14372,9 @@ describe("AgentRuntime tool loop", () => {
           sideEffectScope: "workspace",
         },
         handler: async () => {
-          fileSystemPort.files.set("/work/a.txt", "written\n");
+          fileSystemPort.files.set(fileA, "written\n");
           return {
-            filePath: "/work/a.txt",
+            filePath: fileA,
             originalFile: null,
             content: "written\n",
             structuredPatch: [],
@@ -14372,7 +14385,7 @@ describe("AgentRuntime tool loop", () => {
       let calls = 0;
       const runtime = createTestAgentRuntime(
         sessionId,
-        { mode: "yolo", workingDirectory: "/work" },
+        { mode: "yolo", workingDirectory: work },
         {
           eventStore,
           artifactStore,
@@ -14407,9 +14420,9 @@ describe("AgentRuntime tool loop", () => {
         },
       );
       await runtime.executeTurn("write, delete and move");
-      expect(fileSystemPort.files.has("/work/b.txt")).toBe(false);
-      expect(fileSystemPort.files.has("/work/c.txt")).toBe(false);
-      expect(fileSystemPort.files.get("/work/d.txt")).toBe("moved\n");
+      expect(fileSystemPort.files.has(fileB)).toBe(false);
+      expect(fileSystemPort.files.has(fileC)).toBe(false);
+      expect(fileSystemPort.files.get(fileD)).toBe("moved\n");
       const events = await eventStore.getEvents(sessionId);
       const checkpoints = events.filter(
         (event) => event.type === SessionEventType.CheckpointCreated,
@@ -14429,7 +14442,7 @@ describe("AgentRuntime tool loop", () => {
         fileChanges: {
           files: 4,
           items: expect.arrayContaining([
-            expect.objectContaining({ path: "/work/b.txt", deletions: kind === "empty" ? 0 : 1 }),
+            expect.objectContaining({ path: fileB, deletions: kind === "empty" ? 0 : 1 }),
           ]),
         },
       });
@@ -14438,19 +14451,19 @@ describe("AgentRuntime tool loop", () => {
       );
       expect(patchArtifact.files).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ path: "/work/b.txt", afterContent: null }),
-          expect.objectContaining({ path: "/work/c.txt", afterContent: null }),
+          expect.objectContaining({ path: fileB, afterContent: null }),
+          expect.objectContaining({ path: fileC, afterContent: null }),
         ]),
       );
       // 外部重新创建的空文件也不是“仍已删除”，不能放宽安全校验。
-      fileSystemPort.files.set("/work/b.txt", "");
+      fileSystemPort.files.set(fileB, "");
       expect(await runtime.previewWorkspaceFileRewind(target)).toMatchObject({
         canApply: false,
         unsafeFiles: expect.arrayContaining([
-          expect.objectContaining({ path: "/work/b.txt", reason: "external_modified" }),
+            expect.objectContaining({ path: fileB, reason: "external_modified" }),
         ]),
       });
-      fileSystemPort.files.delete("/work/b.txt");
+      fileSystemPort.files.delete(fileB);
       expect(await runtime.applyWorkspaceFileRewind(target)).toMatchObject({ applied: true });
       expect(Object.fromEntries(fileSystemPort.files)).toEqual(initial);
     },
