@@ -739,7 +739,12 @@ test("includes bundled official plugin assets", async () => {
     assert.equal(typeof assets[seaOfficialPluginManifestAssetKey], "string");
     assert.equal(iosPlugin?.marketplace, "zcode-plugins-official");
     assert.equal(androidPlugin?.marketplace, "zcode-plugins-official");
-    assert.equal(androidPlugin?.version, "0.1.2");
+    // Local patch (upstream-stale-tests): the manifest carries the version of the plugin's own
+    // package; a hard-coded copy goes stale with every release of the plugin.
+    const androidPackage = JSON.parse(
+      await readFile(join(root, "packages/android-emulator-plugin/package.json"), "utf8"),
+    );
+    assert.equal(androidPlugin?.version, androidPackage.version);
     assert.equal(browserUsePlugin?.marketplace, "zcode-plugins-official");
     assert.equal(documentPlugin?.marketplace, "zcode-plugins-official");
     assert.equal(restorePlugin?.marketplace, "zcode-plugins-official");
