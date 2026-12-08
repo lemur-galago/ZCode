@@ -41,6 +41,13 @@ async function withApp(
       runtimeConfig: {
         workingDirectory: root,
         titleGeneration: { enabled: false },
+        // Local patch (upstream-stale-tests): memory extraction is on by default. Once a prompt of
+        // three or more words is done, the runtime sends a background "memory extraction subagent"
+        // request through the same model handle, and it lands in `seen` next to the turn requests
+        // (after "use a workflow to ship it"), which the expectations do not count. The header
+        // under test is read at every call of that handle, so the background request is switched
+        // off here.
+        memory: { extractionEnabled: false },
         ...runtimeConfig,
       },
       sessionStore,

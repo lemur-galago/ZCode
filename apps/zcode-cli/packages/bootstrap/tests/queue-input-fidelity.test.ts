@@ -13,6 +13,9 @@ const intent: TurnInputIntentMetadata = {
   queueItemId: "queued-input",
   clientId: "desktop-client",
   kind: "sendText",
+  // Local patch (upstream-stale-tests): a queue item is promoted as a resolved input
+  // (inputIntentMetadataFromQueueItem sets the mark), so the submitted fact carries it as well.
+  inputSyntax: "resolved",
   text: "继续执行",
   modelSelection: { providerId: "provider", modelId: "model", options: { reasoningLevel: "high" } },
   mode: "yolo",

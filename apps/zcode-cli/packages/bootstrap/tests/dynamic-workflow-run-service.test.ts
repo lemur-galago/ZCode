@@ -5767,7 +5767,12 @@ describe("dynamic workflow run service — replayProgressForSession（冷回放�
     const last = replayed.at(-1);
     expect(last).toMatchObject({
       runId: "dwfrun-interrupted",
-      sequence: before,
+      // Local patch (upstream-stale-tests): the synthetic settlement repeats the sequence of the
+      // last stored event on purpose (it must not take the number of the next real event), and the
+      // in-memory journal numbers its events from zero, so the count of events is not that sequence.
+      sequence: journal
+        .listEvents("dwfrun-interrupted", { types: "all", reportItems: "all" })
+        .at(-1)?.sequence,
       eventType: "run-settled",
       payload: {
         status: "stopped",

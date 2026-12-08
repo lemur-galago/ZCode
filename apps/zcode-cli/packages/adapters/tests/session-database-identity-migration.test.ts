@@ -9,6 +9,7 @@ import {
   type SqliteMigrationProgress,
 } from "../src/storage/session-store/migration-runner.js";
 import { runSessionDatabaseIdentityMigration } from "@zcode/shared/sqlite-migrations";
+import { SQLITE_MIGRATIONS } from "../src/storage/session-store/migrations.js";
 
 // Local patch (windows-workspace-tests): not a Windows difference, but found by these runs.
 // The migration of a database that already has tables writes a backup next to it, and an
@@ -40,7 +41,11 @@ it.each(["source-first", "agent-first"])(
           .get(),
       ).toEqual(initial);
       expect(db.prepare("SELECT * FROM zcode_database_identity").all()).toEqual([]);
-      expect(db.prepare("SELECT COUNT(*) AS n FROM schema_migration").get()?.n).toBe(24);
+      // Local patch (upstream-stale-tests): upstream added migrations 0025-0027 but left the count
+      // at 24. Both ends together record exactly one row per migration of the product.
+      expect(db.prepare("SELECT COUNT(*) AS n FROM schema_migration").get()?.n).toBe(
+        SQLITE_MIGRATIONS.length,
+      );
     } finally {
       db.close();
     }

@@ -1963,12 +1963,24 @@ describe("session persistence", () => {
       await writeFile(fixturePath, "fixture-line\nsecond-line\n", "utf8");
       // Bugfix：这个用例断言精确消息数，必须关闭默认 skill 扫描。
       // 否则真实用户目录里的 SKILL.md 会注入额外上下文消息，让持久化计数依赖本机状态。
-      await writeFile(configPath, JSON.stringify({ skills: { enabled: false } }), "utf8");
+      // Local patch (upstream-stale-tests): the SessionStart hook context the announcement list
+      // starts with belongs to the built-in design plugin, which is disabled by default. The App
+      // gets a plugin root of its own (a test runner seeds nothing under the home directory) and
+      // the project config enables that plugin; nothing else of the count changes.
+      await writeFile(
+        configPath,
+        JSON.stringify({
+          skills: { enabled: false },
+          plugins: { enabledPlugins: { "design@zcode-plugins-official": true } },
+        }),
+        "utf8",
+      );
 
       const app = await createZCodeApp({
         env: {},
         loggerFactory: createNodeLoggerFactory({ logDir, minLevel: LogLevel.Debug }),
         modelExecutor: modelExecutor as never,
+        pluginStorageRoot: join(tempRoot, "plugins"),
         projectConfigPath: configPath,
         runtimeConfig: {
           // 这个用例固定 20 次 Main 模型响应与 transcript 计数；后台 Memory Extraction
@@ -2053,7 +2065,10 @@ describe("session persistence", () => {
       expect(uniqueContextValues(persistedPartEntries, "partId").size).toBe(counts.parts);
     } finally {
       store.close();
-      await rm(tempRoot, { recursive: true, force: true });
+      // Local patch (windows-workspace-tests): the plugin root above starts plugin hosts, and the
+      // App itself is closed only by the afterEach of the helper - after this block. It is closed
+      // first here: its closing entries otherwise re-create the log directory after the removal.
+      await removeTestRoot(tempRoot);
     }
   });
 
@@ -2489,10 +2504,21 @@ describe("session persistence", () => {
     let capturedMessages: Array<{ role: string; content: string }> = [];
 
     try {
+      // Local patch (upstream-stale-tests): the SessionStart context the expectations start with is
+      // the hook of the built-in design plugin, which is disabled by default
+      // (official-plugin-definitions.ts). The case seeds a plugin root of its own, where nothing
+      // enables it, so both Apps of the case enable it in a project config.
+      const hookConfigPath = join(tempRoot, "hook-config.json");
+      await writeFile(
+        hookConfigPath,
+        JSON.stringify({ plugins: { enabledPlugins: { "design@zcode-plugins-official": true } } }),
+        "utf8",
+      );
       const firstApp = await createZCodeApp({
         // skipUserConfig 不隔离安装目录；显式隔离插件，避免本机 MCP 混入恢复测试。
         skipUserConfig: true,
         pluginStorageRoot: join(tempRoot, "plugins"),
+        projectConfigPath: hookConfigPath,
         env: {},
         modelExecutor: {
           async generateText() {
@@ -2520,6 +2546,7 @@ describe("session persistence", () => {
         // skipUserConfig 不隔离安装目录；显式隔离插件，避免本机 MCP 混入恢复测试。
         skipUserConfig: true,
         pluginStorageRoot: join(tempRoot, "plugins"),
+        projectConfigPath: hookConfigPath,
         env: {},
         modelExecutor: {
           async generateText(request: { messages: Array<{ role: string; content: string }> }) {
@@ -2618,10 +2645,21 @@ describe("session persistence", () => {
     let capturedMessages: Array<{ role: string; content: string }> = [];
 
     try {
+      // Local patch (upstream-stale-tests): as in the case above, the design plugin is disabled by
+      // default; the persisted SessionStart context this case restores is its hook, so the first
+      // App enables it. The resumed App is left without it: its own SessionStart run would append
+      // hook events to the live events the case pins to the title and the resume event.
+      const hookConfigPath = join(tempRoot, "hook-config.json");
+      await writeFile(
+        hookConfigPath,
+        JSON.stringify({ plugins: { enabledPlugins: { "design@zcode-plugins-official": true } } }),
+        "utf8",
+      );
       const firstApp = await createZCodeApp({
         // skipUserConfig 不隔离安装目录；显式隔离插件，避免本机 MCP 混入恢复测试。
         skipUserConfig: true,
         pluginStorageRoot: join(tempRoot, "plugins"),
+        projectConfigPath: hookConfigPath,
         env: {},
         modelExecutor: {
           async generateText() {
@@ -2700,9 +2738,14 @@ describe("session persistence", () => {
       ]);
       expect(capturedMessages[2]?.content).not.toContain("# Environment");
       // 冷恢复会先补齐持久标题事件，再发布 SessionResumed。
+      // Local patch (upstream-stale-tests): the resume ends with the admission state of the workspace
+      // MCP published once more even when nothing changed (create-app.ts: SessionResumed has cleared
+      // the old projection), and the publication is awaited before the resume returns, so the
+      // listener of the resume receives it after SessionResumed on every host.
       expect(liveEventTypes).toEqual([
         SessionEventType.SessionTitleUpdated,
         SessionEventType.SessionResumed,
+        SessionEventType.WorkspaceMcpAdmissionUpdated,
       ]);
     } finally {
       store.close();

@@ -126,10 +126,19 @@ describe("Todo121：只补 0020 回填后未动过的会话档位", () => {
     store = await createSqliteSessionStore({ dbPath: path });
     expect(readEntry().modelSelection.options).toEqual({ reasoningLevel: "max" });
     expect(db.prepare("SELECT * FROM message").all()).toEqual(messages);
+    // Local patch (upstream-stale-tests): migrations 0023 and 0027 of upstream add columns to
+    // session that this fixture lacks. An old row keeps every member and is NULL in each column the
+    // upgrade added; they are read from the migrated table, so a later one does not stale this.
+    const addedColumns = db
+      .prepare("PRAGMA table_info(session)")
+      .all()
+      .map((column) => String(column.name))
+      .filter((column) => !(session && column in session));
     expect(db.prepare("SELECT * FROM session").get()).toEqual({
       ...session,
       time_deleted: null,
       last_outcome: null,
+      ...Object.fromEntries(addedColumns.map((column) => [column, null])),
     });
     expect(db.prepare("SELECT * FROM session_entry").get()).toEqual({
       ...entry,

@@ -437,11 +437,18 @@ async function nextTask(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-it("timeout reports failure but retains store until the actual owner drain completes", async () => {
+// Local patch (upstream-stale-tests): the facade has had no close deadline since v3.17.2 - close
+// settles with the real drain of the owned work and a slow drain is only reported
+// (session.resource_close.slow after 30 s), see session-facade-shutdown.test.ts ("keeps actual
+// close pending beyond the former six-second budget"). The test came back with v4.2.0 as it was
+// written for the old deadline. Its point is unchanged: the shared resources stay open until the
+// owner drain has really completed.
+it("slow owner drain is reported but retains store until the actual drain completes", async () => {
   vi.useFakeTimers();
   const drain = deferred<void>();
   const closeStore = vi.fn();
   const closeExecution = vi.fn(async () => {});
+  const warn = vi.fn();
   const facade = createSessionFacade({
     configResult: { config: DefaultRuntimeConfig },
     runtime: {
@@ -449,24 +456,33 @@ it("timeout reports failure but retains store until the actual owner drain compl
       closeOwnedWork: () => drain.promise,
       closeBrowserSession: async () => {},
     },
-    logger: { warn: vi.fn() },
+    logger: { warn },
     ownsSessionStore: true,
     sessionStore: { close: closeStore },
     ownsExecutionPort: true,
     executionPort: { close: closeExecution },
   } as never);
   try {
-    const closing = facade.close!();
-    const failed = expect(closing).rejects.toThrow();
-    await vi.advanceTimersByTimeAsync(6001);
-    await failed;
+    let settled = false;
+    const closing = facade.close!().then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(warn).toHaveBeenCalledWith(
+      "Session resources are still closing",
+      expect.objectContaining({
+        event: "session.resource_close.slow",
+        pendingResources: ["runtime_work"],
+      }),
+    );
+    expect(settled).toBe(false);
     expect(closeStore).not.toHaveBeenCalled();
     expect(closeExecution).not.toHaveBeenCalled();
     drain.resolve();
-    await vi.runAllTimersAsync();
+    await closing;
     expect(closeStore).toHaveBeenCalledOnce();
     expect(closeExecution).toHaveBeenCalledOnce();
-    await expect(facade.close!()).rejects.toThrow();
+    await expect(facade.close!()).resolves.toBeUndefined();
   } finally {
     drain.resolve();
     vi.useRealTimers();

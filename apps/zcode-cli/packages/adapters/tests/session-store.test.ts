@@ -320,6 +320,21 @@ describe("virtual project CLI session facts", () => {
     const oldSession = db.prepare("SELECT * FROM session").get();
     try {
       const store = await createSqliteSessionStore({ dbPath });
+      // Local patch (upstream-stale-tests): migration 0027 of upstream adds owner_project_path to
+      // session, a column this fixture lacks. An old row keeps every member and is NULL in each
+      // column the upgrade added; they are read from the migrated table, so a later one does not
+      // stale this.
+      const upgradedSession = {
+        ...oldSession,
+        ...Object.fromEntries(
+          db
+            .prepare("PRAGMA table_info(session)")
+            .all()
+            .map((column) => String(column.name))
+            .filter((column) => !(oldSession && column in oldSession))
+            .map((column) => [column, null]),
+        ),
+      };
       try {
         expect(store.debugMigrationIds()).toEqual(
           expect.arrayContaining([
@@ -330,7 +345,7 @@ describe("virtual project CLI session facts", () => {
             own.id,
           ]),
         );
-        expect(db.prepare("SELECT * FROM session").get()).toEqual(oldSession);
+        expect(db.prepare("SELECT * FROM session").get()).toEqual(upgradedSession);
         expect(await store.listSessions()).toEqual([]);
         expect((await store.messages({ sessionID }))[0]).toMatchObject({
           info: { modelSelection: { providerId: "legacy-p", modelId: "legacy-m" } },
@@ -351,7 +366,7 @@ describe("virtual project CLI session facts", () => {
       const reopened = await createSqliteSessionStore({ dbPath });
       reopened.close();
       expect(db.prepare("SELECT * FROM schema_migration ORDER BY id").all()).toEqual(before);
-      expect(db.prepare("SELECT * FROM session").get()).toEqual(oldSession);
+      expect(db.prepare("SELECT * FROM session").get()).toEqual(upgradedSession);
     } finally {
       db.close();
       await rm(root, { recursive: true, force: true });
@@ -891,33 +906,10 @@ describe("SQLite session store", () => {
   it("records ordered schema migrations and keeps reopening idempotent", async () => {
     const tempRoot = await mkdtemp(join(tmpdir(), "zcode-session-migrations-"));
     const dbPath = join(tempRoot, "session.sqlite");
-    const expectedMigrations = [
-      "0001_base_session_store",
-      "0002_local_setting",
-      "0003_backfill_permission_local_setting",
-      "0004_session_target",
-      "0005_session_target_accounting",
-      "0006_input_history_attachments",
-      "0007_workflow_script_runtime",
-      "0008_workflow_definition_scope",
-      "0009_session_title_metadata",
-      "0010_usage_observability",
-      "0011_session_target_summary_title",
-      "0012_session_trace_id",
-      "0013_session_target_active_run_accounting",
-      "0014_message_part_sequence",
-      "0015_message_part_sequence_backfill_and_guard",
-      "0016_session_input_ledger",
-      "0017_session_input_start_now_delivery",
-      "0018_session_input_failed_status",
-      "0019_dwf_journal",
-      "0020_provider_model_selection",
-      "0021_official_glm_selection",
-      "0022_backfilled_session_reasoning",
-      "0023_session_soft_delete_outcome",
-      "0024_session_database_identity",
-      "0025_session_permanent_deletion",
-    ];
+    // Local patch (upstream-stale-tests): the list and the versions stopped at 0025 while upstream
+    // went on to 0027; the failed `expect` skipped close(), and on Windows EBUSY from rm() hid the
+    // real error. Both come from the migrations of the product now, in their order.
+    const expectedMigrations = SQLITE_MIGRATIONS.map((migration) => migration.id);
 
     try {
       const firstStore = await createSqliteSessionStore({ dbPath });
@@ -930,33 +922,9 @@ describe("SQLite session store", () => {
       const rows = db
         .prepare("select app_version from schema_migration order by id")
         .all() as Array<{ app_version: string }>;
-      expect(rows.map((row) => row.app_version)).toEqual([
-        "0.2.0",
-        "0.2.0",
-        "0.2.0",
-        "0.7.0",
-        "0.7.0",
-        "0.11.0",
-        "0.13.0",
-        "0.13.0",
-        "0.14.0",
-        "0.15.0",
-        "0.15.0",
-        "0.15.0",
-        "0.15.0",
-        "0.15.0",
-        "0.15.2",
-        "0.15.2",
-        "0.15.2",
-        "0.15.2",
-        "0.16.5",
-        "0.16.5",
-        "0.16.5",
-        "0.16.5",
-        "0.16.9",
-        "0.16.9",
-        "0.17.1",
-      ]);
+      expect(rows.map((row) => row.app_version)).toEqual(
+        SQLITE_MIGRATIONS.map((migration) => migration.appVersion),
+      );
 
       db.close();
 
@@ -993,7 +961,11 @@ describe("SQLite session store", () => {
         ]),
       );
       expect(attempts.flat().filter((result) => !result.ok)).toEqual([]);
-      expect(attempts.flat().every((result) => result.migrationIds?.length === 25)).toBe(true);
+      // Local patch (upstream-stale-tests): the count stopped at 25 while upstream went on to 0027;
+      // both processes record every migration of the product.
+      expect(
+        attempts.flat().every((result) => result.migrationIds?.length === SQLITE_MIGRATIONS.length),
+      ).toBe(true);
     },
     CONCURRENT_STARTUP_TEST_TIMEOUT_MS,
   );
@@ -1195,33 +1167,9 @@ describe("SQLite session store", () => {
 
     try {
       const store = await openStartupSqliteSessionStore({ dbPath });
-      expect(store.debugMigrationIds()).toEqual([
-        "0001_base_session_store",
-        "0002_local_setting",
-        "0003_backfill_permission_local_setting",
-        "0004_session_target",
-        "0005_session_target_accounting",
-        "0006_input_history_attachments",
-        "0007_workflow_script_runtime",
-        "0008_workflow_definition_scope",
-        "0009_session_title_metadata",
-        "0010_usage_observability",
-        "0011_session_target_summary_title",
-        "0012_session_trace_id",
-        "0013_session_target_active_run_accounting",
-        "0014_message_part_sequence",
-        "0015_message_part_sequence_backfill_and_guard",
-        "0016_session_input_ledger",
-        "0017_session_input_start_now_delivery",
-        "0018_session_input_failed_status",
-        "0019_dwf_journal",
-        "0020_provider_model_selection",
-        "0021_official_glm_selection",
-        "0022_backfilled_session_reasoning",
-        "0023_session_soft_delete_outcome",
-        "0024_session_database_identity",
-        "0025_session_permanent_deletion",
-      ]);
+      // Local patch (upstream-stale-tests): the list stopped at 0025 while upstream went on to
+      // 0027; the failed `expect` skipped close(), and on Windows EBUSY from rm() hid the error.
+      expect(store.debugMigrationIds()).toEqual(SQLITE_MIGRATIONS.map((migration) => migration.id));
       store.close();
     } finally {
       await rm(tempRoot, { force: true, recursive: true });

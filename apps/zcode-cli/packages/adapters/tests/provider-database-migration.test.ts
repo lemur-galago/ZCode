@@ -183,10 +183,19 @@ describe("DB109 会话库正式数据迁移", () => {
       modelSelection: historicalSelection,
     });
     expect(raw("part", "body")).toEqual(parts[0]!.value);
+    // Local patch (upstream-stale-tests): migrations 0023 and 0027 of upstream add columns to
+    // session that this fixture lacks. An old row keeps every member and is NULL in each column the
+    // upgrade added; they are read from the migrated table, so a later one does not stale this.
+    const addedColumns = db
+      .prepare("PRAGMA table_info(session)")
+      .all()
+      .map((column) => String(column.name))
+      .filter((column) => !(sessionBefore && column in sessionBefore));
     expect(db.prepare("SELECT * FROM session").get()).toEqual({
       ...sessionBefore,
       time_deleted: null,
       last_outcome: null,
+      ...Object.fromEntries(addedColumns.map((column) => [column, null])),
     });
     const history = await store.messages({ sessionID });
     expect(history[0]?.info).not.toHaveProperty("model");

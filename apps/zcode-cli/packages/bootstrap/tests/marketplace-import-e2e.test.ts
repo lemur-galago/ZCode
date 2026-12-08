@@ -86,7 +86,10 @@ describe("marketplace 自定义导入 E2E (真实 agent facade)", () => {
       expect(existsSync(manifestCopy)).toBe(true);
 
       // 复核：overview 列出新市场（popover 关闭后 UI refresh 能看到它）。
-      const ov = overview(storageRoot, base);
+      // Local patch (upstream-stale-tests): the overview is asynchronous; without the await the
+      // assertion reads a promise and the removal below runs while the overview still writes into
+      // the storage, which Windows answers with ENOTEMPTY (the error that hid the TypeError).
+      const ov = await overview(storageRoot, base);
       expect(ov.marketplaces.some((m) => m.id === "e2e-local-dir-market")).toBe(true);
     } finally {
       await rm(base, { force: true, recursive: true });

@@ -249,7 +249,15 @@ describe("attachment history across durable cold resume", () => {
       await f.runtime.persistUserPrompt(createMessageId("path-text"), "Inspect.", [attachment], {
         traceId: "fixture",
       });
-      expect((await f.cold()).history.toRuntimeEntries()).toEqual(f.history.toRuntimeEntries());
+      // Local patch (upstream-stale-tests): since 4.0 an entry carries the time it entered the
+      // history: live from the clock of the MessageHistory (this fixture's has none), cold from
+      // time.created of the stored message. The time only times silent reminders, so it is left out
+      // of the comparison.
+      const withoutTime = (entries: ReturnType<MessageHistoryImpl["toRuntimeEntries"]>) =>
+        entries.map(({ time: _time, ...entry }) => entry);
+      expect(withoutTime((await f.cold()).history.toRuntimeEntries())).toEqual(
+        withoutTime(f.history.toRuntimeEntries()),
+      );
     } finally {
       await f.close();
     }

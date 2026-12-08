@@ -12,6 +12,9 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock("@zcode/adapters/config", () => ({
   createConfig: mocks.config,
+  // Local patch (upstream-stale-tests): the port reads the config through this factory as well
+  // (createProtocolPluginDiscoveryPort, catalog), so the mock has to carry it too.
+  createConfigWithPluginMigrations: mocks.config,
   resolvePath: (path: string) => path,
 }));
 vi.mock("../src/plugins.js", () => ({

@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { sqliteMigrations } from "@zcode/shared/sqlite-migrations";
 import { SQLITE_MIGRATIONS } from "../src/storage/session-store/migrations.js";
 import {
   runSqliteSessionMigrations,
@@ -17,6 +18,15 @@ const open = (path = ":memory:") => {
   dbs.push(db);
   return db;
 };
+// Local patch (upstream-stale-tests): a database of the previous release for the SILENTDB tests:
+// the migrations before 0020 applied by the shared runner, so that schema and ledger stop there.
+async function migrateBefore0020(db: DatabaseSync, backupDirectories: readonly string[]) {
+  return sqliteMigrations.migrate(
+    db,
+    SQLITE_MIGRATIONS.filter((migration) => migration.id < "0020"),
+    { appliedAtColumn: "time_applied", backupDirectories, database: "cli" },
+  );
+}
 afterEach(async () => {
   vi.restoreAllMocks();
   for (const db of dbs.splice(0)) {
@@ -216,10 +226,16 @@ it("SILENTDB-02/04: reports real migration kind and counts only committed SQL as
       .sort()
       .at(-1),
   });
-  db.exec("DELETE FROM schema_migration WHERE id >= '0020'");
+  // Local patch (upstream-stale-tests): the run below used to continue on the fully migrated
+  // database after `DELETE FROM schema_migration WHERE id >= '0020'`, so the runner executed
+  // 0020+ again on a schema that already had their result: harmless while they were idempotent,
+  // but 0027 adds a column and fails with "duplicate column name" before the barrier. Now a real
+  // 0019 database.
+  const upgrading = open();
+  await migrateBefore0020(upgrading, [join(scratch, "backup")]);
   const failed: SqliteMigrationProgress[] = [];
   await expect(
-    runSqliteSessionMigrationsAsync(db, ":memory:", {
+    runSqliteSessionMigrationsAsync(upgrading, ":memory:", {
       onProgress: async (s) => {
         failed.push(s);
         if (s.phase === "committing") throw new Error("commit barrier failed");
@@ -231,7 +247,9 @@ it("SILENTDB-02/04: reports real migration kind and counts only committed SQL as
   expect(failed.at(-1)?.migration?.lastAppliedMigrationId).toBe(
     SQLITE_MIGRATIONS.find((m) => m.id.startsWith("0019"))?.id,
   );
-  expect(db.prepare("SELECT 1 FROM schema_migration WHERE id >= '0020'").get()).toBeUndefined();
+  expect(
+    upgrading.prepare("SELECT 1 FROM schema_migration WHERE id >= '0020'").get(),
+  ).toBeUndefined();
 });
 
 it("SILENTDB-03: another writer can finish the observed migrations without this waiter executing any", async () => {
@@ -239,8 +257,12 @@ it("SILENTDB-03: another writer can finish the observed migrations without this 
   dirs.push(dir);
   const path = join(dir, "db.sqlite");
   const holder = open(path);
-  await runSqliteSessionMigrations(holder, path);
-  holder.exec("DELETE FROM schema_migration WHERE id >= '0020'; BEGIN IMMEDIATE");
+  // Local patch (upstream-stale-tests): same cause as above: the holder was migrated completely and
+  // lost its ledger rows from 0020 on. It is put in WAL mode as an opened database always is: else
+  // the waiter waits for the journal-mode switch, before it has observed the migration kind.
+  holder.exec("PRAGMA journal_mode = wal");
+  await migrateBefore0020(holder, [join(dir, "backup")]);
+  holder.exec("BEGIN IMMEDIATE");
   const waiter = open(path);
   const states: SqliteMigrationProgress[] = [];
   const exec = vi.spyOn(waiter, "exec");

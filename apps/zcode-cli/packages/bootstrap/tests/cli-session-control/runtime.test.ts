@@ -46,7 +46,11 @@ async function fixture(
   const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
   cleanup.push(async () => {
     store.close();
-    await rm(cwd, { recursive: true, force: true });
+    // Local patch (windows-workspace-tests): a process that ran in the fixture directory (git for
+    // the project context, a plugin host) keeps it as its working directory until the host has
+    // finished tearing it down, which outlives the close of the Apps the test awaited, and Windows
+    // refuses to remove such a directory with EBUSY. The retries are what Node offers for it.
+    await rm(cwd, { force: true, maxRetries: 20, recursive: true, retryDelay: 50 });
   });
   const events: Array<{ type: string; sessionId: string; turnId?: string; payload: unknown }> = [];
   onTestFailed(() => {
@@ -128,7 +132,11 @@ describe("CLI session control runtime", () => {
       entered.resolve();
       return await finish.promise;
     });
-    const input = { cwd: f.cwd, prompt: "first request", requestId: "create-one" };
+    // Local patch (upstream-stale-tests): spec 0.14 removed `cwd` from CreateSession, and the
+    // strict input schema rejects it ("Unrecognized key") - the only legal workspace is the
+    // caller's bound one, which this test still checks as the directory of the created session.
+    // The inputs below follow suit.
+    const input = { prompt: "first request", requestId: "create-one" };
     const created = await f.manager.control.createSession(f.ctx, input);
     expect(created).toMatchObject({
       creation: "created",
@@ -180,7 +188,6 @@ describe("CLI session control runtime", () => {
       return finishes[index]!.promise;
     });
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "one",
       requestId: "one",
     });
@@ -277,7 +284,6 @@ describe("CLI session control runtime", () => {
   it("projects the active branch and hides model-only reminders when reading", async () => {
     const f = await fixture(async () => answer);
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "visible question",
       requestId: "active-branch",
     });
@@ -326,7 +332,6 @@ describe("CLI session control runtime", () => {
       });
     });
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "long work",
       requestId: "long",
     });
@@ -346,24 +351,25 @@ describe("CLI session control runtime", () => {
       (await f.store.messages({ sessionID: created.session!.sessionId as SessionId })).length,
     ).toBeGreaterThan(0);
     await expect(
-      f.manager.control.createSession(f.ctx, { cwd: f.cwd, prompt: "late", requestId: "late" }),
+      f.manager.control.createSession(f.ctx, { prompt: "late", requestId: "late" }),
     ).rejects.toMatchObject({ code: "unavailable" });
   });
   it("renames and forks a stable completed message into an independent safe-mode root", async () => {
     const f = await fixture(async () => answer);
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "parent",
       requestId: "parent",
     });
     await f.manager.control.waitSessions(f.ctx, { operations: [created.operation!], mode: "all" });
+    // Local patch (upstream-stale-tests): spec 0.14 makes every receipt name its request, and
+    // mutationResultSchema requires `requestId` next to the status.
     expect(
       await f.manager.control.renameSession(f.ctx, {
         session: created.session!,
         title: "Renamed",
         requestId: "rename",
       }),
-    ).toEqual({ status: "applied" });
+    ).toEqual({ requestId: "rename", status: "applied" });
     expect((await f.store.getSession(created.session!.sessionId as SessionId))?.title).toBe(
       "Renamed",
     );
@@ -402,7 +408,6 @@ describe("CLI session control runtime", () => {
       );
     });
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "blocked",
       requestId: "blocked",
     });
@@ -420,13 +425,15 @@ describe("CLI session control runtime", () => {
     });
     if (read.view !== "summary") throw new Error("Expected summary");
     expect(read.summary.status).toBe("running");
+    // Local patch (upstream-stale-tests): as with the rename receipt, the interrupt receipt
+    // carries the identity of its request.
     expect(
       await f.manager.control.interruptSession(f.ctx, {
         session: created.session!,
         expectedExecutionId: read.summary.executionId!,
         requestId: "stop",
       }),
-    ).toEqual({ status: "applied" });
+    ).toEqual({ requestId: "stop", status: "applied" });
     expect(
       await f.manager.control.waitSessions(f.ctx, {
         operations: [created.operation!],
@@ -447,7 +454,7 @@ describe("CLI session control runtime", () => {
     await expect(
       f.manager.control.createSession(
         { ...f.ctx, allowedScopes: [] },
-        { cwd: f.cwd, prompt: "revoked", requestId: "revoked" },
+        { prompt: "revoked", requestId: "revoked" },
       ),
     ).rejects.toMatchObject({ code: "forbidden" });
     await expect(
@@ -469,7 +476,7 @@ describe("CLI session control runtime", () => {
       );
       return app;
     });
-    const input = { cwd: f.cwd, prompt: "persist", requestId: "persist" };
+    const input = { prompt: "persist", requestId: "persist" };
     const result = await f.manager.control.createSession(f.ctx, input);
     expect(result).toMatchObject({
       creation: "created",
@@ -483,7 +490,7 @@ describe("CLI session control runtime", () => {
 
   it("retains existing receipts at request capacity and rejects additional roots before allocation", async () => {
     const f = await fixture(async () => answer, { requests: 2, roots: 2 });
-    const input = { cwd: f.cwd, prompt: "bounded", requestId: "bounded" };
+    const input = { prompt: "bounded", requestId: "bounded" };
     const created = await f.manager.control.createSession(f.ctx, input);
     await f.manager.control.waitSessions(f.ctx, { operations: [created.operation!], mode: "all" });
     await expect(
@@ -509,7 +516,6 @@ describe("CLI session control runtime", () => {
       return app;
     });
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "fork source",
       requestId: "source",
     });
@@ -559,7 +565,6 @@ describe("CLI session control runtime", () => {
       return app;
     });
     const creating = f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "late",
       requestId: "late",
     });
@@ -579,7 +584,6 @@ describe("CLI session control runtime", () => {
   it("atomically admits concurrent inputs in Core order without duplicate executions", async () => {
     const f = await fixture(async () => answer);
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "initial",
       requestId: "initial",
     });
@@ -608,7 +612,6 @@ describe("CLI session control runtime", () => {
   it("does not copy persisted session approvals through stable fork", async () => {
     const f = await fixture(async () => answer);
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "permission source",
       requestId: "permission-source",
     });
@@ -641,13 +644,14 @@ describe("CLI session control runtime", () => {
     const f = await fixture(async () => answer, undefined, "new-independent-root");
     await f.caller.submitPrompt("fresh standalone root");
     const close = vi.spyOn(f.caller, "close");
+    // Local patch (upstream-stale-tests): like the receipts above, this one names its request.
     expect(
       await f.manager.control.renameSession(f.ctx, {
         session: f.ctx.rootSession,
         title: "Fresh root",
         requestId: "rename-root",
       }),
-    ).toEqual({ status: "applied" });
+    ).toEqual({ requestId: "rename-root", status: "applied" });
     const listed = await f.manager.control.listSessions(f.ctx, {});
     expect(listed.sessions[0]?.availableActions).toContain("renameSession");
     await f.manager.close();
@@ -658,7 +662,6 @@ describe("CLI session control runtime", () => {
   it("closes app resources even if background cancellation fails and reports that failure", async () => {
     const f = await fixture(async () => answer);
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "cleanup",
       requestId: "cleanup",
     });
@@ -683,7 +686,7 @@ describe("CLI session control runtime", () => {
       vi.spyOn(app, "sendInput").mockRejectedValueOnce(new Error("admission boundary failed"));
       return app;
     });
-    const input = { cwd: f.cwd, prompt: "unknown admission", requestId: "unknown-admission" };
+    const input = { prompt: "unknown admission", requestId: "unknown-admission" };
     const result = await f.manager.control.createSession(f.ctx, input);
     expect(result).toMatchObject({
       creation: "created",
@@ -715,7 +718,6 @@ describe("CLI session control runtime", () => {
   it("rejects an App-control unsafe fork at the real owner without a child database row", async () => {
     const f = await fixture(async () => answer);
     const created = await f.manager.control.createSession(f.ctx, {
-      cwd: f.cwd,
       prompt: "App fork source",
       requestId: "app-fork-source",
     });

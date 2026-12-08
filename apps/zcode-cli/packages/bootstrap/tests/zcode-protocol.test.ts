@@ -4460,6 +4460,11 @@ describe("ZCodeProtocolAgentServer", () => {
       },
     });
 
+    // Local patch (upstream-stale-tests): session/send acknowledges before the background turn
+    // resolves the shell, and since v4.0.0 an unavailable configured shell falls back through a
+    // discovery that probes the disk asynchronously (v4.0.0 dropped this test with that change,
+    // v4.2.0 brought it back unchanged). The record arrives after the ACK, so the assertion waits.
+    await vi.waitFor(() => expect(shellInitializations).toHaveLength(1));
     expect(createdAppOptions[0]?.runtimeConfig?.bashShellSelection).toBeUndefined();
     expect(shellInitializations[0]).toMatchObject({
       source: expect.not.stringMatching(/^user-config$/u),

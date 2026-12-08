@@ -34,6 +34,10 @@ describe("MCP App connection readiness", () => {
       const sessionLifecycle = new SessionLifecycleController({
         exists: async (id) => sessions.has(id),
         hasRuntime: (id) => sessions.has(id),
+        // Local patch (upstream-stale-tests): ensureReady validates the activation with the host
+        // before it does anything else; without the hook the opening fails before the connection
+        // wait, and the test would hang on its own gate until the timeout.
+        validateActivation: async () => {},
         activate: async () => {},
         assertCanStop: () => {},
         release: async () => {},
@@ -89,6 +93,7 @@ describe("MCP App connection readiness", () => {
       const sessionLifecycle = new SessionLifecycleController({
         exists: async () => outcome !== "missing",
         hasRuntime: (id) => sessions.has(id),
+        validateActivation: async () => {},
         activate,
         assertCanStop: () => {},
         release: async () => {
