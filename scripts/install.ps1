@@ -4,7 +4,8 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1 -Uninstall
 # Fresh machine, nothing to download by hand (git must be installed):
 #   irm https://raw.githubusercontent.com/lemur-galago/ZCode/main/scripts/install.ps1 | iex
-# When run outside a clone it clones the repository into -SourceDir and re-invokes itself.
+# When run outside a clone it clones the repository into -SourceDir and re-invokes itself; an
+# existing checkout there is brought to origin/main first (-NoSync keeps it as it is).
 # Options, the daily update check and the uninstall: INSTALL-WINDOWS.md next to this file.
 # English-only on purpose: PowerShell 5.1 misreads non-ASCII in scripts without a BOM.
 param(
@@ -15,6 +16,7 @@ param(
     [int]$KeepVersions = 3,          # installed versions to keep; 0 keeps all of them
     [switch]$NoPathUpdate,
     [switch]$SkipBuild,              # the tree is already built and assembled: only install
+    [switch]$NoSync,                 # build the existing checkout as it is: do not bring it to origin/main first
     [switch]$Uninstall
 )
 
@@ -27,6 +29,44 @@ function Test-ZCodeCheckout([string]$Root) {
 }
 
 function Test-NodeDir([string]$Dir) { Test-Path (Join-Path $Dir "corepack.cmd") }
+
+# Local patch (zcode-update-command). Brings an existing checkout to origin/main before the
+# installer builds it. The installer runs outside a checkout only when it is started for "install
+# what the server has" (piped from raw.githubusercontent.com or started by its path): then an
+# older checkout must not be built as it is. A checkout with uncommitted changes to tracked files
+# is left alone and built as it is: the move would rewrite them. When the checkout has commits the
+# server lacks (the fork puts its commits under every new upstream release and pushes with force,
+# so every other checkout keeps the former history), the checkout is put on the history of the
+# server and its former state stays in the branch backup-before-update. A checkout that is ahead
+# of the server and lacks nothing is work of its own: it is built as it is.
+function Sync-SourceCheckout([string]$Checkout) {
+    $gitDir = @("-C", $Checkout)
+    $dirty = [string](Invoke-External git ($gitDir + @("status", "--porcelain", "--untracked-files=no")))
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not read the state of $Checkout (git exit code $LASTEXITCODE): it is built as it is"; return }
+    if ($dirty.Trim()) { Write-Warning "$Checkout has uncommitted changes: it is built as it is (commit or undo them to update it)"; return }
+    Invoke-External git ($gitDir + @("fetch", "--quiet", "origin", "main"))
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not fetch origin/main (offline?): $Checkout is built as it is"; return }
+    $head = [string](Invoke-External git ($gitDir + @("rev-parse", "HEAD")))
+    $remote = [string](Invoke-External git ($gitDir + @("rev-parse", "origin/main")))
+    if ($LASTEXITCODE -ne 0 -or -not $remote.Trim() -or $head.Trim() -eq $remote.Trim()) { return }
+    $short = $remote.Trim().Substring(0, [Math]::Min(8, $remote.Trim().Length))
+    Invoke-External git ($gitDir + @("merge-base", "--is-ancestor", "HEAD", "origin/main"))
+    if ($LASTEXITCODE -eq 0) {
+        # The checkout only lacks commits of the server: a plain fast-forward.
+        Invoke-External git ($gitDir + @("merge", "--ff-only", "--quiet", "origin/main"))
+        if ($LASTEXITCODE -ne 0) { Write-Warning "Could not bring $Checkout to origin/main (git exit code $LASTEXITCODE): it is built as it is"; return }
+        Write-Host "The checkout was updated to origin/main ($short)"
+        return
+    }
+    Invoke-External git ($gitDir + @("merge-base", "--is-ancestor", "origin/main", "HEAD"))
+    if ($LASTEXITCODE -eq 0) { return }
+    Invoke-External git ($gitDir + @("branch", "-f", "backup-before-update", "HEAD"))
+    $backupCode = $LASTEXITCODE
+    Invoke-External git ($gitDir + @("reset", "--hard", "--quiet", "origin/main"))
+    if ($backupCode -ne 0 -or $LASTEXITCODE -ne 0) { Write-Warning "Could not put $Checkout on the history of origin/main (git exit code $LASTEXITCODE): it is built as it is"; return }
+    Write-Host "origin/main and the checkout went apart (the history of the server was rewritten):"
+    Write-Host "the checkout was put on the history of the server ($short), its former state is kept in the branch backup-before-update"
+}
 
 # Whether a zcode window was started from the given installed version. Only node.exe is locked
 # there and the window keeps loading the other files: such a folder must not be deleted or replaced.
@@ -137,6 +177,7 @@ if (-not (Test-ZCodeCheckout $repo)) {
         if ($LASTEXITCODE -ne 0) { throw "git clone failed (exit code $LASTEXITCODE)" }
     } else {
         Write-Host "Using existing clone: $SourceDir"
+        if ($NoSync) { Write-Host "   the checkout is built as it is (-NoSync)" } else { Sync-SourceCheckout $SourceDir }
     }
     if ($PSScriptRoot) {
         $ErrorActionPreference = "Stop"
@@ -147,6 +188,7 @@ if (-not (Test-ZCodeCheckout $repo)) {
             NodeVersion  = $NodeVersion
             KeepVersions = $KeepVersions
             NoPathUpdate = $NoPathUpdate
+            NoSync       = $NoSync
         }
         & $installer @options
         exit $LASTEXITCODE
