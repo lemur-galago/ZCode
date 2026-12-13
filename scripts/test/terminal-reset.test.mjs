@@ -88,18 +88,45 @@ test("the script itself prints nothing when stdout is a pipe", () => {
   }
 });
 
-test("the shell wrapper scripts/zcode prints the same reset and the same line", () => {
+test("--terminal: the caller has seen that stdout is a terminal", () => {
+  // The shell wrapper for Git Bash looks itself; what it prints must not depend on whether
+  // the native program sees the terminal.
+  for (const code of [0, 2, 7]) {
+    const result = run([String(code), "--terminal"]);
+    assert.equal(result.status, 0, `exit code for ${code}`);
+    assert.equal(result.stdout, TERMINAL_RESET, `stdout for ${code}`);
+    assert.equal(result.stderr, "", `stderr for ${code}`);
+  }
+  const killed = run(["1", "--terminal"]);
+  assert.equal(killed.stdout, TERMINAL_RESET + line(1));
+  // A command that never opens a TUI has nothing to put back, whatever the terminal is.
+  assert.equal(run(["1", "--terminal", "--print-only"]).stdout, "");
+});
+
+test("the shell wrapper scripts/zcode asks the helper first and prints the same as a fallback", () => {
   const wrapper = readFileSync(join(SCRIPTS, "zcode"), "utf8");
-  const sequences = /^  printf '([^']+)'\r?$/m.exec(wrapper);
+  // The helper of the newest version, told that stdout is a terminal: its output reaches the
+  // terminal whole, the printf below does not (the head of terminal-reset.mjs says why).
+  assert.match(wrapper, /^here=\$\(dirname "\$0"\)\r?$/m);
+  assert.match(wrapper, /^ZCODE_SHELL_WRAPPER=1 "\$here\/zcode\.cmd" "\$@"\r?$/m);
+  assert.match(wrapper, /^  for d in "\$here"\/\.\.\/versions\/\*\/ZCode-CLI-Portable; do\r?$/m);
+  assert.match(
+    wrapper,
+    /^    if \[ -f "\$d\/agent\/terminal-reset\.mjs" \]; then latest=\$d; fi\r?$/m,
+  );
+  assert.match(
+    wrapper,
+    /^ {2}if \[ -z "\$latest" \] \|\| ! "\$latest\/runtime\/node\.exe" "\$latest\/agent\/terminal-reset\.mjs" "\$status" --terminal; then\r?$/m,
+  );
+  // What is printed when no version has the helper: the same sequences and the same line.
+  const sequences = /^    printf '([^']+)'\r?$/m.exec(wrapper);
   assert.notEqual(sequences, null, "the wrapper has one printf with the sequences");
   assert.equal(sequences[1].replaceAll("\\033", ESC), TERMINAL_RESET);
-  const message = /^    printf '([^']+)' "\$status"\r?$/m.exec(wrapper);
+  const message = /^      printf '([^']+)' "\$status"\r?$/m.exec(wrapper);
   assert.notEqual(message, null, "the wrapper has one printf with the line of text");
   assert.equal(message[1].replace("%s", "1").replaceAll("\\n", "\n"), line(1));
-  // The launcher is told about the wrapper: it leaves the terminal to it, also when cmd.exe is killed.
-  assert.match(wrapper, /^ZCODE_SHELL_WRAPPER=1 "\$\(dirname "\$0"\)\/zcode\.cmd" "\$@"\r?$/m);
-  assert.doesNotMatch(wrapper, /^exec /m);
   assert.match(wrapper, /^if \[ -t 1 \]; then\r?$/m);
+  assert.doesNotMatch(wrapper, /^exec /m);
 });
 
 test("bin\\zcode.cmd marks the commands that never open a TUI for the inner launcher", () => {

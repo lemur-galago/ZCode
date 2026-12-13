@@ -3,15 +3,26 @@
 # Installed next to zcode.cmd by scripts/install.ps1.
 # The launcher is run without `exec` and told about this wrapper. A TUI that was killed or
 # crashed cannot put the terminal back itself; the launcher does it when it survives the CLI,
-# this wrapper does it when cmd.exe was killed too. The sequences are the ones of
-# scripts/terminal-reset.mjs; nothing is printed unless stdout is a terminal.
-ZCODE_SHELL_WRAPPER=1 "$(dirname "$0")/zcode.cmd" "$@"
+# this wrapper does it when cmd.exe was killed too. It asks scripts/terminal-reset.mjs of the
+# newest installed version, the one the launcher runs: Git Bash swallows "modifyOtherKeys off"
+# that one of its own programs prints. The printf lines are for when no version has the
+# script; they print the same sequences and the same line. Nothing is printed unless stdout
+# is a terminal.
+here=$(dirname "$0")
+ZCODE_SHELL_WRAPPER=1 "$here/zcode.cmd" "$@"
 status=$?
 if [ -t 1 ]; then
-  printf '\033[?2026l\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?1015l\033[?1004l\033[?2004l\033[?2031l\033[<u\033[=0;1u\033[>4;0m\033[?1047l\033[?47l\033[r\033[?6l\033[?7h\033[4l\033[0m\033[0 q\033[?25h'
-  # 1: taskkill /F; below 0: Stop-Process and NTSTATUS codes; 128 and above: an aborted process.
-  if [ "$status" -eq 1 ] || [ "$status" -lt 0 ] || [ "$status" -ge 128 ]; then
-    printf 'zcode ended with code %s. The terminal is put back to normal. The session is saved: reopen it with zcode --resume\n' "$status"
+  latest=
+  # The names of the versions start with the time of the install: the last one is the newest.
+  for d in "$here"/../versions/*/ZCode-CLI-Portable; do
+    if [ -f "$d/agent/terminal-reset.mjs" ]; then latest=$d; fi
+  done
+  if [ -z "$latest" ] || ! "$latest/runtime/node.exe" "$latest/agent/terminal-reset.mjs" "$status" --terminal; then
+    printf '\033[?2026l\033[?1000l\033[?1002l\033[?1003l\033[?1006l\033[?1015l\033[?1004l\033[?2004l\033[?2031l\033[<u\033[=0;1u\033[>4;0m\033[?1047l\033[?47l\033[r\033[?6l\033[?7h\033[4l\033[0m\033[0 q\033[?25h'
+    # 1: taskkill /F; below 0: Stop-Process and NTSTATUS codes; 128 and above: an aborted process.
+    if [ "$status" -eq 1 ] || [ "$status" -lt 0 ] || [ "$status" -ge 128 ]; then
+      printf 'zcode ended with code %s. The terminal is put back to normal. The session is saved: reopen it with zcode --resume\n' "$status"
+    fi
   fi
 fi
 exit "$status"
