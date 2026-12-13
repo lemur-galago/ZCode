@@ -84,6 +84,7 @@ await cp(
   resolve(PACKAGE_ROOT, "agent/THIRD-PARTY-NOTICES.md"),
 ).catch(() => {});
 await cp(resolve(SCRIPT_DIR, "check-update.mjs"), resolve(PACKAGE_ROOT, "agent/check-update.mjs"));
+await cp(resolve(SCRIPT_DIR, "terminal-reset.mjs"), resolve(PACKAGE_ROOT, "agent/terminal-reset.mjs"));
 
 // TUI runtime closure (win-x64 only) into agent/node_modules, via the repo's own collector.
 const stagingDirectory = resolve(OUT_ROOT, "tui-staging");
@@ -161,6 +162,11 @@ if (reuseGit) {
 // PATH gets the bundled runtime and MinGit so the CLI can spawn git.
 // The code page that was active before is restored on exit: the console must not stay changed.
 // chcp's line ends with a period in some locales, hence the second delimiter.
+// After the CLI the terminal is put back to normal (scripts/terminal-reset.mjs): a TUI that was
+// killed or crashed cannot do it itself, and the shell would be left in the alternate screen with
+// mouse reporting on. Not when the shell wrapper scripts/zcode is above this launcher (it does the
+// same after cmd.exe returns, even when cmd.exe was killed) and not for commands that never open
+// a TUI (ZCODE_PRINT_ONLY, set by bin\zcode.cmd).
 await writeFile(
   resolve(PACKAGE_ROOT, "zcode.cmd"),
   [
@@ -172,6 +178,8 @@ await writeFile(
     'set "PATH=%~dp0runtime;%~dp0git\\cmd;%PATH%"',
     '"%~dp0runtime\\node.exe" "%~dp0agent\\zcode.cjs" %*',
     'set "RC=%errorlevel%"',
+    "rem Local patch (terminal-reset): see scripts/terminal-reset.mjs. Plain lines, no block: RC is read at run time.",
+    "if not defined ZCODE_SHELL_WRAPPER if not defined ZCODE_PRINT_ONLY \"%~dp0runtime\\node.exe\" \"%~dp0agent\\terminal-reset.mjs\" %RC% 2>nul",
     "if defined OLDCP chcp %OLDCP% >nul",
     "exit /b %RC%",
     "",
@@ -205,6 +213,8 @@ await writeFile(
     "All local patches are part of the git history of the fork.",
     "The TUI runs the production build of React, react-reconciler and scheduler: their entry files",
     "in agent\\node_modules are pinned to it. NODE_ENV of the agent process is not changed.",
+    "When the CLI is killed or crashes, the launcher puts the terminal back to normal and says",
+    "how the session is reopened.",
     "Update: run zcode — the launcher checks the fork once per day and offers to update.",
     "",
   ].join("\r\n"),
@@ -219,6 +229,7 @@ await writeFile(
 
 console.log("tui dist files:", (await readdir(resolve(PACKAGE_ROOT, "agent/node_modules/@zcode/tui/dist"))).length);
 console.log("check-update present:", await pathExists(resolve(PACKAGE_ROOT, "agent/check-update.mjs")));
+console.log("terminal-reset present:", await pathExists(resolve(PACKAGE_ROOT, "agent/terminal-reset.mjs")));
 console.log("react entries pinned to the production build:", pinnedReactEntries.length);
 console.log(
   "keyring native present:",

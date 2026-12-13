@@ -93,6 +93,23 @@ A machine that still has a launcher without `zcode update` gets the update with 
 of the install section: started outside a checkout, the installer brings the checkout in
 `-SourceDir` to `origin/main` by the same rules and then builds it.
 
+## When the CLI is killed or crashes
+
+A TUI that ends by itself puts the terminal back: mouse off, the ordinary screen, the cursor
+shown. A process that is killed or crashes cannot, and until now the tab kept its last frame with
+every mouse move typed into the command line. The launcher now puts the terminal back in that case
+and names the exit code:
+
+```
+zcode ended with code 1. The terminal is put back to normal. The session is saved: reopen it with zcode --resume
+```
+
+`zcode --resume` lists the saved sessions; the one that was cut short is complete up to its last
+saved step. Nothing is printed when the output is not a terminal (`zcode -p` in a script) or for a
+command that never opens the TUI (`-p`, `--version`, `app-server`). In Git Bash the shell wrapper
+does it, so it holds when the launcher itself was killed as well. It does not help when the whole
+chain is ended at once (the terminal tab is closed): there is nobody left to write anything.
+
 Offline, the check gives up after 10 seconds and is not tried again for an hour. When there is an
 update, its commits are downloaded before the question; a big one (an upstream merge) takes a
 minute or more, and the start prints `Скачиваю обновление исходников...` ("downloading the update")
@@ -118,7 +135,8 @@ Delete `%LOCALAPPDATA%\ZCodeCLI-src` by hand when you no longer need the sources
 | --- | --- |
 | [install.ps1](install.ps1) | Installs and updates: toolchain, build, side-by-side install, PATH |
 | [zcode-launcher.cmd](zcode-launcher.cmd) | Installed as `bin\zcode.cmd`. Finds the newest version, runs the update check (`zcode update`: at once, then exit), starts the CLI |
-| [zcode](zcode) | Shell wrapper for Git Bash, installed as `bin\zcode` |
+| [zcode](zcode) | Shell wrapper for Git Bash, installed as `bin\zcode`. Starts the launcher and puts the terminal back when the CLI, or the launcher itself, was killed |
+| [terminal-reset.mjs](terminal-reset.mjs) | Puts the terminal back after the CLI process is gone: run by the launcher of every installed version with the exit code of the CLI. Test, also that the wrapper and the launcher agree with it: `node --test scripts/test/terminal-reset.test.mjs` |
 | [check-update.mjs](check-update.mjs) | The daily update check and `zcode update`. Copied into every installed version. Test of the check, the launcher and the installer on a rewritten history: `node --test scripts/test/self-update.test.mjs` |
 | [assemble-portable.mjs](assemble-portable.mjs) | Packs a built tree into the portable folder `ZCode-CLI-Portable` |
 | [portable-production-react.mjs](portable-production-react.mjs) | Step of the assembler: the TUI of the package loads the production build of React whatever `NODE_ENV` says; the environment of the agent process is not changed. Test: `node --test scripts/test/portable-production-react.test.mjs` |

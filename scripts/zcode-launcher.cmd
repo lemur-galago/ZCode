@@ -54,6 +54,9 @@ for %%F in (%FLAGS%) do if /i "%A%"=="%%~F" set "SKIP=1"
 set "A=%~8" & if not defined A set "A=?"
 set "A=%A:"=%"
 for %%F in (%FLAGS%) do if /i "%A%"=="%%~F" set "SKIP=1"
+rem Local patch (terminal-reset): such a command never opens a TUI. The inner launcher reads
+rem ZCODE_PRINT_ONLY and does not put the terminal back afterwards (or name an exit code).
+if defined SKIP set "ZCODE_PRINT_ONLY=1"
 rem Local patch (zcode-update-command): `zcode update` checks and installs at once - no daily
 rem stamp, no question - and exits: no CLI is started after it. The check itself puts a checkout
 rem whose history the server rewrote on the new history. A machine that still has the older
