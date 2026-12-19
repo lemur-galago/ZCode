@@ -98,6 +98,9 @@ import { createPluginFacadeForApp } from "./plugin-facade.js";
 import { resolvePluginRuntimeFeatures } from "./plugin-runtime-features.js";
 import { OFFICIAL_VISUALIZE_PLUGIN_ID } from "./official-plugin-definitions.js";
 import { createSessionFacade } from "./session-facade.js";
+// Local patch (child-sessions-panel).
+import { createChildSessionsObservation } from "./child-sessions-observation.js";
+import { liveSessionsOf } from "../cli-session-control/live-sessions.js";
 import { resolveAppRuntimeConfig, runtimeConfigLogContext } from "./runtime-config.js";
 import { resolveBundledSkillRoots } from "./bundled-skills.js";
 import { resolveMcpNodeFallbackProvider } from "./mcp-node-fallback.js";
@@ -1691,6 +1694,14 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
         await prepareUserExecutionBoundary({ traceContext });
         return await getRuntime().getSkillCatalog(traceContext);
       },
+      // Local patch (child-sessions-panel): the sessions this session created, the roots of the
+      // family that are live here, and the transcript of such a session for the panel.
+      ...createChildSessionsObservation({
+        sessionId,
+        sessionStore,
+        getRuntime,
+        live: sessionControl ? liveSessionsOf(sessionControl.control) : undefined,
+      }),
       resume: resumeFromStore,
       ...inputFacade,
     };

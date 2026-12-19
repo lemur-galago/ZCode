@@ -113,6 +113,24 @@ describe("root tracker", () => {
     expect(attentionFromEvent(event(SessionEventType.ToolCallResult))).toBeUndefined();
     clock += 1;
   });
+
+  // Local patch (child-sessions-panel): the panel of the interface lists the roots of the
+  // process, so it hears of a root that joins and of one that leaves.
+  it("tells the listeners when a root joins and when one leaves", () => {
+    const heard: string[] = [];
+    const instance = new CliRootTracker();
+    instance.subscribe((change) => heard.push(`${change.type}:${change.sessionId}`));
+    instance.track("sess_first", false);
+    // A root that is known already joined before: nothing is said again.
+    instance.track("sess_first", true);
+    instance.track("sess_second", true);
+    // A root that never joined did not leave.
+    instance.forget("sess_never");
+    instance.forget("sess_first");
+    instance.forget("sess_first");
+    expect(heard).toEqual(["change:sess_first", "change:sess_second", "change:sess_first"]);
+    expect(instance.all().map((session) => session.sessionId)).toEqual(["sess_second"]);
+  });
 });
 
 describe("question asked in plain text", () => {

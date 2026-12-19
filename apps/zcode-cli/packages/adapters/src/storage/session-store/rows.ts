@@ -1,5 +1,6 @@
 export interface SessionRow {
   owner_project_path: string | null;
+  created_by_session_id: string | null;
   id: string;
   project_id: string;
   workspace_id: string | null;

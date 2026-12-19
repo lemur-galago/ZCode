@@ -181,7 +181,8 @@ CREATE TABLE session (
         time_compacting integer,
         time_archived integer
       , task_type text not null default 'interactive', title_source text not null default 'first_input'
-        check(title_source in ('default', 'first_input', 'generated', 'custom')), title_message_id text, time_title_updated integer, trace_id text, time_deleted integer, last_outcome text, owner_project_path text);
+        check(title_source in ('default', 'first_input', 'generated', 'custom')), title_message_id text, time_title_updated integer, trace_id text, time_deleted integer, last_outcome text, owner_project_path text
+      , created_by_session_id text);
 
 CREATE TABLE session_entry (
         id text primary key,
@@ -487,6 +488,8 @@ CREATE INDEX session_input_session_status_idx
         on session_input(session_id, status);
 
 CREATE INDEX session_parent_idx on session(parent_id);
+
+CREATE INDEX session_created_by_idx on session(created_by_session_id);
 
 CREATE INDEX session_project_idx on session(project_id);
 

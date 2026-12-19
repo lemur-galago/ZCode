@@ -303,6 +303,45 @@ export type TuiReadSubagentTranscript = (
   childSessionId: string,
 ) => Promise<TuiSubagentTranscriptSnapshot>;
 
+// Local patch (child-sessions-panel): the sessions the current session created with
+// CreateSession or ForkSession, for the section of the sidebar under the subagents.
+export type TuiChildSessionState =
+  /** A turn runs. */
+  | "running"
+  /** It waits for the answer of the user. */
+  | "question"
+  /** It waits for the approval of a tool call. */
+  | "approval"
+  /** Its last turn ended, was cut short or failed. */
+  | "completed"
+  | "interrupted"
+  | "failed"
+  /** It is in this process and no turn ended in it yet. */
+  | "idle"
+  /** It is not in this process: only its stored transcript is known. */
+  | "offline";
+export type TuiChildSession = {
+  sessionId: string;
+  title: string;
+  state: TuiChildSessionState;
+  /** True while the session is in this process: the window switches to it without loading it. */
+  live: boolean;
+  /** When the state changed last, in milliseconds. */
+  updatedAt: number;
+};
+export type TuiReadChildSessions = () => Promise<TuiChildSessionsSnapshot>;
+export type TuiReadChildSessionTranscript = (
+  sessionId: string,
+) => Promise<TuiSubagentTranscriptSnapshot>;
+/** Calls the listener when a session joins the list, leaves it or changes its state. */
+export type TuiSubscribeChildSessions = (listener: () => void) => () => void;
+export type TuiChildSessionsSnapshot = {
+  /** The sessions the current session created, the one changed last first. */
+  items: TuiChildSession[];
+  /** The session that created the current one, when one did: the way back after a switch. */
+  creator?: TuiChildSession;
+};
+
 /**
  * 跨回合常驻的会话事件订阅。
  *
@@ -404,6 +443,10 @@ export type TuiOptions = {
   cancelBackgroundTask?: TuiCancelBackgroundTask;
   readSubagents?: TuiReadSubagents;
   readSubagentTranscript?: TuiReadSubagentTranscript;
+  // Local patch (child-sessions-panel).
+  readChildSessions?: TuiReadChildSessions;
+  readChildSessionTranscript?: TuiReadChildSessionTranscript;
+  subscribeChildSessions?: TuiSubscribeChildSessions;
   listWorkspacePathSuggestions?: TuiListWorkspacePathSuggestions;
   listMcpServers?: TuiListMcpServers;
   listWorkflowRuns?: TuiListWorkflowRuns;

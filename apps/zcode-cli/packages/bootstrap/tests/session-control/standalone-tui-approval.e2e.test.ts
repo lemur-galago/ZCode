@@ -510,6 +510,243 @@ it.each(HEADLESS)("$name (SCT08)", async ({ mode, asks }) => {
   }
 }, 90_000);
 
+// Local patch (child-sessions-panel): the sessions a session created are listed in the sidebar
+// of the real TUI, and /resume of one that is live in this process shows it as it is: the window
+// switches to it without loading the session and without closing the family it leaves, and the
+// creator is still live when the window comes back to it.
+it("switches the window to a live child session and back from the real TUI keyboard (child sessions panel)", async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), "zcode-children-")));
+  const workspace = join(directory, "workspace");
+  const database = join(directory, "sessions.sqlite");
+  await Promise.all([
+    mkdir(workspace),
+    mkdir(join(directory, ".zcode", "cli"), { recursive: true }),
+  ]);
+  const ACTOR_PROMPT = "E2E_CHILDREN_ACTOR start a background worker";
+  const ACTOR_DONE = "E2E_CHILDREN_ACTOR_DONE";
+  const CHILD_PROMPT = "E2E_CHILDREN_CHILD work in the background";
+  const CHILD_ANSWER = "E2E_CHILDREN_CHILD_DONE";
+  const SECOND_PROMPT = "E2E_CHILDREN_SECOND once more";
+  const SECOND_ANSWER = "E2E_CHILDREN_SECOND_DONE";
+  // The line of the response wraps at the width of the main area: its beginning is what is read.
+  const SHOWN_AS_IS = "is running in this process";
+  let created: string | undefined;
+  let providerError: unknown;
+  const provider = await startScriptedProvider({
+    name: "children-tui-switch",
+    handler: async ({ body }: { body: unknown }) => {
+      try {
+        const request = requestSchema.parse(body);
+        if (!request.tools?.length) return response(request, "children title");
+        if (notification(request)) return response(request, "children notification noted");
+        const prompt = lastPrompt(request);
+        // The second turn of the child comes from the user in its window, after the switch.
+        if (prompt.includes(SECOND_PROMPT)) return response(request, SECOND_ANSWER);
+        if (prompt.includes(CHILD_PROMPT)) return response(request, CHILD_ANSWER);
+        const result = toolResult(request, "children-create");
+        if (result !== undefined) {
+          created = (JSON.parse(result) as { session: { sessionId: string } }).session.sessionId;
+          return response(request, ACTOR_DONE);
+        }
+        if (prompt.includes(ACTOR_PROMPT))
+          return response(
+            request,
+            { name: "CreateSession", input: { prompt: CHILD_PROMPT } },
+            "children-create",
+          );
+        throw new Error(`unexpected provider request: ${prompt.slice(0, 400)}`);
+      } catch (error) {
+        providerError ??= error;
+        return { status: 400, body: { error: { message: String(error) } } };
+      }
+    },
+  });
+  let raw = "";
+  let pty: Pty | undefined;
+  let exited: Promise<number> | undefined;
+  const terminal = new Terminal({ cols: COLS, rows: ROWS, allowProposedApi: true });
+  const errors: unknown[] = [];
+  let passed = false;
+
+  async function screen(): Promise<string> {
+    await new Promise<void>((resolve) => terminal.write("", resolve));
+    const lines: string[] = [];
+    const buffer = terminal.buffer.active;
+    for (let y = 0; y < buffer.length; y += 1)
+      lines.push(buffer.getLine(y)?.translateToString(true) ?? "");
+    return lines.join("\n");
+  }
+  async function waitFor(describe: string, probe: (text: string) => boolean, timeoutMs = 30_000) {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (providerError) throw providerError;
+      const text = await screen();
+      if (probe(text)) return text;
+      if (Date.now() > deadline) throw new Error(`timed out waiting for ${describe}:\n${text}`);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  async function submit(text: string) {
+    pty!.write(`\x1b[200~${text}\x1b[201~`);
+    await waitFor(`draft "${text}"`, (value) => value.includes(text));
+    pty!.write("\r");
+  }
+
+  try {
+    await writeConfig(directory, provider.baseURL);
+    await allowCreateSessionInProject(database, workspace);
+    pty = spawn(
+      process.execPath,
+      [
+        "--disable-warning=DEP0205",
+        "--import",
+        tsxLoader,
+        cliEntry,
+        "tui",
+        "--mode",
+        "build",
+        "--locale",
+        "en-US",
+        "--no-browser",
+      ],
+      {
+        name: "xterm-256color",
+        cols: COLS,
+        rows: ROWS,
+        cwd: workspace,
+        useConptyDll: process.platform === "win32",
+        env: {
+          PATH: process.env.PATH,
+          SystemRoot: process.env.SystemRoot,
+          TERM: "xterm-256color",
+          HOME: directory,
+          USERPROFILE: directory,
+          APPDATA: directory,
+          LOCALAPPDATA: directory,
+          ZCODE_ENV: "test",
+          ZCODE_DATA_BASE_DIR: directory,
+          ZCODE_STORAGE_DIR: join(directory, "storage"),
+          ZCODE_SESSION_DB_PATH: database,
+          ZCODE_BUILTIN_PROVIDER_CONFIG_FILE: join(directory, "builtin.json"),
+          ZCODE_PERSONAL_PROVIDER_CONFIG_FILE: join(directory, "personal.json"),
+          ZCODE_MODEL_TELEMETRY_ENABLED: "false",
+        },
+      },
+    );
+    pty.onData((data) => {
+      raw += data;
+      terminal.write(data);
+    });
+    exited = new Promise((resolve) => pty!.onExit(({ exitCode }) => resolve(exitCode)));
+    await waitFor("TUI input", (value) => value.includes("Type a prompt"));
+
+    // The turn creates the session; the section of the sidebar lists it, and its turn ends. The
+    // line of its state is ASCII; the glyphs and the counts of the headers reach the emulator
+    // of this test through the pseudo-terminal out of order, so they are not read here.
+    await submit(ACTOR_PROMPT);
+    await waitFor("the child in the section", (value) => value.includes("turn ended"));
+    assert.ok(created);
+    const childId = created as SessionId;
+    const store = await createSqliteSessionStore({ dbPath: database });
+    let mainId: SessionId | undefined;
+    try {
+      mainId = (await store.listSessions({ roots: true })).find(
+        (session) => session.id !== childId,
+      )?.id;
+    } finally {
+      store.close();
+    }
+    assert.ok(mainId);
+
+    // The window takes the live child: its transcript is shown, the creator's is not.
+    await submit(`/resume ${created}`);
+    const childView = await waitFor(
+      "the child shown",
+      (value) =>
+        value.includes(CHILD_ANSWER) &&
+        value.includes(SHOWN_AS_IS) &&
+        !value.includes(ACTOR_DONE) &&
+        value.includes("Type a prompt"),
+    );
+    // The child is alive in the window: a new turn of it is answered, and the answer is shown.
+    await submit(SECOND_PROMPT);
+    await waitFor(
+      "the second answer of the child",
+      (value) => value.includes(SECOND_ANSWER) && value.includes("Type a prompt"),
+    );
+
+    // Back to the creator: it stayed live in the process; its transcript is shown, the answer
+    // of the child alone is not on the screen any more, and its session is still listed.
+    await submit(`/resume ${mainId}`);
+    await waitFor(
+      "the creator shown",
+      (value) =>
+        value.includes(ACTOR_DONE) &&
+        value.includes(SHOWN_AS_IS) &&
+        !value.includes(SECOND_ANSWER) &&
+        value.includes("turn ended") &&
+        value.includes("Type a prompt"),
+    );
+
+    pty.write("\x03");
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    pty.write("\x03");
+    assert.equal(await exited, 0);
+    if (providerError) throw providerError;
+
+    const reopened = await createSqliteSessionStore({ dbPath: database });
+    try {
+      assert.equal((await reopened.listSessions()).length, 2, "the creator and its session");
+      assert.deepEqual(
+        (await reopened.listSessions({ createdBy: mainId })).map((session) => session.id),
+        [childId],
+      );
+      // Neither turn of the child was cut short by the switch.
+      assert.equal((await reopened.getSession(childId))?.lastOutcome, "completed");
+      assert.equal((await reopened.getSession(mainId))?.lastOutcome, "completed");
+    } finally {
+      reopened.close();
+    }
+    passed = true;
+  } catch (error) {
+    errors.push(error);
+  } finally {
+    for (const cleanup of [
+      async () => {
+        if (!passed) {
+          process.stderr.write(`child sessions TUI evidence: ${directory}\n`);
+          await writeFile(join(directory, "screen.txt"), await screen());
+          await writeFile(join(directory, "pty.txt"), raw);
+          await writeScriptedCaptureFile(provider, join(directory, "provider-capture.json"));
+        }
+      },
+      async () => {
+        pty?.kill();
+        await Promise.race([exited, new Promise((resolve) => setTimeout(resolve, 5_000))]);
+        terminal.dispose();
+      },
+      async () => {
+        provider.server.closeAllConnections();
+        await stopScriptedProvider(provider);
+      },
+      async () => {
+        if (passed) await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+      },
+    ]) {
+      try {
+        await cleanup();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1)
+    throw new AggregateError(errors, `child sessions TUI E2E failed: ${String(errors[0])}`, {
+      cause: errors[0],
+    });
+}, 120_000);
+
 function toolResult(request: Request, id: string): string | undefined {
   const message = request.messages.find((item) => item.role === "tool" && item.tool_call_id === id);
   if (!message) return undefined;

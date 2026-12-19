@@ -63,8 +63,12 @@ import type {
 } from "./app-model.js";
 import type { TuiEffortOption, TuiModeOption, TuiOptions, TuiWriteLayout } from "./types.js";
 import type { TuiWorkflowCard } from "./app-workflow-mirror.js";
-import type { SubagentItem, SubagentsController } from "./app-subagents.js";
+import type { SubagentItem } from "./app-subagents.js";
 import { SubagentView } from "./app-subagent-view.js";
+// Local patch (child-sessions-panel).
+import type { SidebarViewsController } from "./app-session-children.js";
+import { SessionView } from "./app-session-view.js";
+import type { TuiChildSession } from "./types.js";
 import { activeTuiTheme, type TuiThemeTokens } from "./theme/index.js";
 
 const h = React.createElement as (
@@ -81,7 +85,8 @@ const noDraftChange = () => {};
 const noSubmit = () => {};
 
 export function AppView(props: {
-  subagents?: SubagentsController;
+  // Local patch (child-sessions-panel): with the sessions the current session created.
+  subagents?: SidebarViewsController;
   toggleSidebar?: () => boolean;
   activeTurnId?: TurnId;
   approvalQueue: ApprovalPrompt[];
@@ -180,6 +185,19 @@ export function AppView(props: {
     },
     [props.subagents, props.sidebarLayout.overlay, props.toggleSidebar],
   );
+  // Local patch (child-sessions-panel): the window switches to a session as /resume of it
+  // does. A session that is live in this process is shown as it is, see the patch of the CLI.
+  // The handler is a prop of the memoized sidebar, so it is the same function for as long as
+  // the view lives; what it needs is read when it runs.
+  const switchSource = React.useRef<{
+    submitValue: (value: string) => void;
+    views: SidebarViewsController | undefined;
+  }>({ submitValue: noSubmit, views: undefined });
+  switchSource.current = { submitValue: props.submitValue, views: props.subagents };
+  const switchToSession = React.useCallback((session: TuiChildSession) => {
+    switchSource.current.views?.back();
+    switchSource.current.submitValue(`/resume ${session.sessionId}`);
+  }, []);
   const actionPanelContentWidth = actionPanelContentWidthForTerminal(
     props.terminalWidth,
     props.sidebarLayout.reservedWidth,
@@ -249,6 +267,8 @@ export function AppView(props: {
     ? h(MemoizedSidebar, {
         subagents: props.subagents,
         onOpenSubagent: openSubagent,
+        // Local patch (child-sessions-panel): the session that created the current one.
+        onOpenCreator: switchToSession,
         activeTurnId: props.activeTurnId,
         busy: props.busy,
         cacheStats: props.cacheStats,
@@ -294,7 +314,18 @@ export function AppView(props: {
   return h(
     AppShell,
     { onMouseUp: handleShellMouseUp, sidebar, sidebarLayout: props.sidebarLayout },
-    readOnly && props.subagents
+    // Local patch (child-sessions-panel): a session of the section is shown like a subagent,
+    // with the way to the session itself.
+    readOnly && props.subagents?.sessions.selected
+      ? h(SessionView, {
+          controller: props.subagents.sessions,
+          copy: props.copy,
+          contentWidth: actionPanelContentWidth,
+          pendingMain: props.approvalQueue.length > 0 || Boolean(props.selection),
+          onSwitch: () => switchToSession(props.subagents!.sessions.selected!),
+        })
+      : null,
+    readOnly && props.subagents && !props.subagents.sessions.selected
       ? h(SubagentView, {
           controller: props.subagents,
           copy: props.copy,

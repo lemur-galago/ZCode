@@ -417,6 +417,20 @@ export interface ZCodeApp {
   readSubagentTranscript(
     childSessionId: string,
   ): Promise<import("./subagent-observation.js").SubagentTranscriptSnapshot>;
+  // Local patch (child-sessions-panel): the sessions this session created with CreateSession or
+  // ForkSession, and the roots of the family that are live in this process.
+  readChildSessions?(): Promise<import("./child-sessions-observation.js").ChildSessionsSnapshot>;
+  readChildSessionTranscript?(
+    sessionId: string,
+  ): Promise<import("./subagent-observation.js").SubagentTranscriptSnapshot>;
+  /** Calls the listener when a session joins the list, leaves it or changes its state. */
+  subscribeChildSessions?(listener: () => void): () => void;
+  /** The app of the session while it is live in this process; undefined otherwise. */
+  findLiveSession?(sessionId: string): ZCodeApp | undefined;
+  /** True while the family must keep running: a session waits or works, or a child is live. */
+  hasLiveWork?(): boolean;
+  /** The window shows this session now; roots created from here start in its mode. */
+  focusSession?(): void;
   readTodos(): Promise<TodoItem[]>;
   readTarget(): Promise<SessionGoal | null>;
   setCustomSessionTitle(input: { title: string; traceContext?: TraceContext }): Promise<void>;

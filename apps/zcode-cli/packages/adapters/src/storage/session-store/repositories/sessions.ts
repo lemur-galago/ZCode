@@ -32,11 +32,15 @@ export function createSession(db: DatabaseSync, input: CreateSessionInput): Sess
         title, title_source, title_message_id, version,
         share_url, summary_additions, summary_deletions, summary_files, summary_diffs,
         revert, permission, time_created, time_updated, time_title_updated,
-        time_compacting, owner_project_path
-      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, null, null, ?, ?, ?, ?, null, ?)
+        time_compacting, owner_project_path, created_by_session_id
+      ) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, null, null, null, null, null, ?, ?, ?, ?, null, ?, ?)
       on conflict(id) do update set
         project_id = excluded.project_id,
         owner_project_path = coalesce(session.owner_project_path, excluded.owner_project_path),
+        created_by_session_id = coalesce(
+          session.created_by_session_id,
+          excluded.created_by_session_id
+        ),
         workspace_id = excluded.workspace_id,
         parent_id = excluded.parent_id,
         trace_id = coalesce(session.trace_id, excluded.trace_id),
@@ -73,6 +77,7 @@ export function createSession(db: DatabaseSync, input: CreateSessionInput): Sess
     timeUpdated,
     input.titleSource || input.titleMessageID ? timeUpdated : null,
     input.ownerProjectPath ?? null,
+    input.createdBySessionID ?? null,
   );
 
   return mustGetSession(db, input.id);
@@ -94,6 +99,7 @@ export function updateSession(db: DatabaseSync, input: UpdateSessionInput): Sess
   set("title_message_id", input.titleMessageID);
   set("share_url", input.shareURL);
   set("last_outcome", input.lastOutcome);
+  set("created_by_session_id", input.createdBySessionID);
   if (input.summary !== undefined) {
     set("summary_additions", input.summary?.additions ?? null);
     set("summary_deletions", input.summary?.deletions ?? null);
@@ -296,6 +302,10 @@ export async function listSessions(
 
   if (input.roots) {
     clauses.push("parent_id is null");
+  }
+  if (input.createdBy) {
+    clauses.push("created_by_session_id = ?");
+    values.push(input.createdBy);
   }
 
   const taskTypes = normalizeSessionTaskTypes(input.taskTypes);

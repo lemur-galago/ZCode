@@ -25,6 +25,10 @@ import {
 import { SidebarSectionHeader } from "./app-sidebar-section-header.js";
 import { SubagentsSection } from "./app-sidebar-subagents.js";
 import type { SubagentItem, SubagentsController } from "./app-subagents.js";
+// Local patch (child-sessions-panel).
+import { SessionsSection } from "./app-sidebar-children.js";
+import { sessionItem, type ChildSessionsController } from "./app-session-children.js";
+import type { TuiChildSession } from "./types.js";
 // Local patch (sidebar-mouse-resize): the drag handle on the left edge.
 import {
   SIDEBAR_EDGE_ID,
@@ -66,8 +70,12 @@ const DEFAULT_PRODUCT_VERSION = "0.0.0";
 const DEFAULT_MCP_STATUS = { loading: false, servers: {} };
 
 export type SidebarProps = SidebarState & {
-  subagents?: SubagentsController;
+  // Local patch (child-sessions-panel): with the sessions the current session created, when
+  // the host reads them.
+  subagents?: SubagentsController & { sessions?: ChildSessionsController };
   onOpenSubagent?: (item: SubagentItem) => void;
+  /** The window switches to the session that created the current one. */
+  onOpenCreator?: (creator: TuiChildSession) => void;
   copy?: TuiCopy;
   developerMode?: boolean;
   onToggleSection?: (section: SidebarSectionId) => void;
@@ -180,6 +188,24 @@ export function Sidebar(props: SidebarProps): React.ReactElement {
               expanded: props.sectionExpansion?.subagents ?? true,
               onToggle: () => props.onToggleSection?.("subagents"),
               onOpen: props.onOpenSubagent ?? props.subagents.open,
+            })
+          : null,
+        // Local patch (child-sessions-panel): the sessions the current session created, under
+        // the subagents.
+        props.subagents?.sessions
+          ? h(SessionsSection, {
+              controller: props.subagents.sessions,
+              contentWidth,
+              expanded: props.sectionExpansion?.children ?? true,
+              onToggle: () => props.onToggleSection?.("children"),
+              onOpen: (session: TuiChildSession) => {
+                // The session goes the way a subagent goes: through the one open of the app,
+                // which also closes the overlay of a narrow terminal.
+                const item = sessionItem(session);
+                if (props.onOpenSubagent) props.onOpenSubagent(item);
+                else props.subagents!.open(item);
+              },
+              onOpenCreator: (creator: TuiChildSession) => props.onOpenCreator?.(creator),
             })
           : null,
         ...(developerMode ? [sidebarSection(copy.sidebar.sections.run, runLines(props, contentWidth))] : []),

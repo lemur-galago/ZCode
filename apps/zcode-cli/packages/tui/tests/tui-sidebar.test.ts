@@ -256,8 +256,10 @@ test("sidebar toggle hides visible panes and opens narrow panes as overlays", ()
 
 test("sidebar section toggles preserve the other section", () => {
   // 子代理与 Todos 也成为可折叠区块，默认展开，切换其一不影响其他区块。
+  // Local patch (child-sessions-panel): the sessions the session created fold the same way.
   assert.deepEqual(toggleSidebarSectionState(DEFAULT_SIDEBAR_STATE.sections, "modifiedFiles"), {
     apis: true,
+    children: true,
     mcp: true,
     modifiedFiles: false,
     subagents: true,
@@ -265,6 +267,7 @@ test("sidebar section toggles preserve the other section", () => {
   });
   assert.deepEqual(toggleSidebarSectionState(DEFAULT_SIDEBAR_STATE.sections, "apis"), {
     apis: false,
+    children: true,
     mcp: true,
     modifiedFiles: true,
     subagents: true,

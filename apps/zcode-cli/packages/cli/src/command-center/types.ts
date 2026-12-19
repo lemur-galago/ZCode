@@ -189,6 +189,13 @@ export type CommandCenterLogoutResult = {
   credentialsPath: string;
 };
 
+// Local patch (child-sessions-panel): what /resume of a session that is live in this process
+// comes back with - its app as it is, and the transcript to show in the window.
+export type CommandCenterLiveSwitch = {
+  app: CommandCenterApp;
+  restoredMessages: NonNullable<TuiSubmitPromptResult["restoredMessages"]>;
+};
+
 export type CommandCenterApp = {
   readonly sessionId: string;
   readonly traceId: string;
@@ -351,6 +358,9 @@ export type CommandCenterDeps = {
     kind?: "slash_command",
   ) => Promise<unknown> | unknown;
   resumeApp(sessionId?: string): Promise<CommandCenterApp>;
+  // Local patch (child-sessions-panel): /resume of a session that is live in this process shows
+  // its app as it is; undefined when the session is not live here.
+  switchToLiveSession?(sessionId: string): Promise<CommandCenterLiveSwitch | undefined>;
   /** 用户主动切换成功后保存完整默认选择；恢复会话与自动初始化不调用。 */
   saveDefaultModelSelection?: (selection: ModelSelection) => Promise<void>;
   logout?: () => Promise<CommandCenterLogoutResult>;

@@ -23,7 +23,14 @@ export const SIDEBAR_DOCKED_MAIN_RESERVE_COLUMNS = 43;
 export type SidebarWidthLimits = { max: number; min: number };
 
 type SidebarPreference = "auto" | "hidden";
-export type SidebarSectionId = "apis" | "mcp" | "modifiedFiles" | "todos" | "subagents";
+// Local patch (child-sessions-panel): the section of the sessions the current session created.
+export type SidebarSectionId =
+  | "apis"
+  | "mcp"
+  | "modifiedFiles"
+  | "todos"
+  | "subagents"
+  | "children";
 export type SidebarSectionExpansion = Record<SidebarSectionId, boolean>;
 // Local patch (sidebar-fold): the lists that fold their tail behind a "+N more" row.
 export type SidebarListId = "apis" | "mcp" | "modifiedFiles" | "todos";
@@ -70,6 +77,8 @@ export const DEFAULT_SIDEBAR_STATE: SidebarControllerState = {
   preference: "auto",
   sections: {
     subagents: true,
+    // Local patch (child-sessions-panel).
+    children: true,
     apis: true,
     mcp: true,
     modifiedFiles: true,

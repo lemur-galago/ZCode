@@ -53,6 +53,9 @@ export function decodeSessionRow(row: SessionRow): SessionInfo {
     id: row.id as SessionId,
     projectID: row.project_id as ProjectId,
     ...(row.owner_project_path ? { ownerProjectPath: row.owner_project_path } : {}),
+    ...(row.created_by_session_id
+      ? { createdBySessionID: row.created_by_session_id as SessionId }
+      : {}),
     workspaceID: row.workspace_id ? (row.workspace_id as WorkspaceId) : undefined,
     parentID: row.parent_id ? (row.parent_id as SessionId) : undefined,
     traceID: row.trace_id ? (row.trace_id as TraceId) : undefined,

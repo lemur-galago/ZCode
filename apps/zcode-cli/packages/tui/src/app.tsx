@@ -69,7 +69,9 @@ import { createStreamBuffer, useStreamFrameCost } from "./app-stream-coalesce.js
 import { useTuiWorkflowRuns } from "./app-workflow-controller.js";
 import { useTuiApplyResult } from "./app-result.js";
 import { useSubagents } from "./app-subagents.js";
-import type { TuiOptions } from "./types.js";
+// Local patch (child-sessions-panel).
+import { useSidebarViews } from "./app-session-children.js";
+import type { TuiChildSession, TuiOptions } from "./types.js";
 
 type TuiAppProps = {
   copySelection: (options?: SelectionCopyOptions) => Promise<SelectionCopyResult>;
@@ -151,7 +153,9 @@ export function TuiApp({
     initialSidebarWidth: options.initialSidebarWidth,
     writeLayout: options.writeLayout,
   });
-  const subagents = useSubagents(options);
+  // Local patch (child-sessions-panel): the subagents, and the sessions the current session
+  // created, share the one read-only view of the app.
+  const subagents = useSidebarViews(options);
 
   const abortControllerRef = useRef<AbortController | undefined>(undefined);
   const draftRef = useRef("");
@@ -387,6 +391,17 @@ export function TuiApp({
     setStatusDetails,
     turnRef: abortControllerRef,
   });
+
+  // Local patch (child-sessions-panel): the window switches to a session, as /resume of it
+  // does - one that is live in this process is shown as it is, see the patch of the CLI. The
+  // view of it closes first.
+  const switchToSession = useCallback(
+    (session: TuiChildSession) => {
+      subagents.back();
+      void submitValue(`/resume ${session.sessionId}`);
+    },
+    [subagents, submitValue],
+  );
 
   const pasteClipboardImage = useClipboardImagePaste({
     abortControllerRef,
@@ -657,8 +672,17 @@ export function TuiApp({
     );
   }, [accountQuotaUsage]);
 
+  // Local patch (child-sessions-panel): Enter, in the view of a session, switches to it.
+  const viewedSession = subagents.sessions.selected;
+  const readOnlyView = subagents.selected
+    ? {
+        back: subagents.back,
+        ...(viewedSession ? { switchTo: () => switchToSession(viewedSession) } : {}),
+      }
+    : undefined;
+
   useTuiKeyboardControls({
-    readOnlyView: subagents.selected ? { back: subagents.back } : undefined,
+    readOnlyView,
     abortControllerRef,
     approvalQueue,
     busy,

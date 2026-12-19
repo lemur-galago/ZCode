@@ -123,6 +123,10 @@ export const runTuiCommand = async (
         listMcpServers: promptHandler.listMcpServers,
         readSubagents: promptHandler.readSubagents,
         readSubagentTranscript: promptHandler.readSubagentTranscript,
+        // Local patch (child-sessions-panel).
+        readChildSessions: promptHandler.readChildSessions,
+        readChildSessionTranscript: promptHandler.readChildSessionTranscript,
+        subscribeChildSessions: promptHandler.subscribeChildSessions,
         listWorkflowRuns: promptHandler.listWorkflowRuns,
         replayWorkflowRuns: promptHandler.replayWorkflowRuns,
         getMainSessionId: promptHandler.getMainSessionId,

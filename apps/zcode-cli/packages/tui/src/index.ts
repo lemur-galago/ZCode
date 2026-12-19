@@ -23,6 +23,13 @@ export type {
   TuiReadSubagents,
   TuiReadSubagentTranscript,
   TuiSubagentTranscriptSnapshot,
+  // Local patch (child-sessions-panel).
+  TuiChildSession,
+  TuiChildSessionState,
+  TuiChildSessionsSnapshot,
+  TuiReadChildSessions,
+  TuiReadChildSessionTranscript,
+  TuiSubscribeChildSessions,
   TuiRegisterPermissionRequester,
   TuiRemoveQueued,
   TuiRemoveQueuedResult,

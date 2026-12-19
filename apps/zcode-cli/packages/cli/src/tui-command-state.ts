@@ -26,6 +26,10 @@ export type TuiPromptHandler = TuiSubmitPrompt & {
   listMcpServers?: TuiListMcpServers;
   readSubagents?: import("@zcode/tui").TuiReadSubagents;
   readSubagentTranscript?: import("@zcode/tui").TuiReadSubagentTranscript;
+  // Local patch (child-sessions-panel): the sessions the current session created.
+  readChildSessions?: import("@zcode/tui").TuiReadChildSessions;
+  readChildSessionTranscript?: import("@zcode/tui").TuiReadChildSessionTranscript;
+  subscribeChildSessions?: import("@zcode/tui").TuiSubscribeChildSessions;
   listWorkflowRuns?: TuiListWorkflowRuns;
   replayWorkflowRuns?: TuiReplayWorkflowRuns;
   getMainSessionId?: TuiGetMainSessionId;

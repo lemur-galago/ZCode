@@ -153,6 +153,8 @@ export interface SessionInfo {
   projectID: ProjectId;
   workspaceID?: WorkspaceId;
   parentID?: SessionId;
+  /** Local patch (child-sessions-panel): the session whose turn created this one. */
+  createdBySessionID?: SessionId;
   traceID?: TraceId;
   taskType: SessionTaskType;
   slug: string;
@@ -185,6 +187,7 @@ export interface CreateSessionInput {
   projectID: ProjectId;
   workspaceID?: WorkspaceId;
   parentID?: SessionId;
+  createdBySessionID?: SessionId;
   traceID?: TraceId;
   taskType?: SessionTaskType;
   slug: string;
@@ -275,6 +278,8 @@ export interface MessageCommitBundle {
 export interface UpdateSessionInput {
   id: SessionId;
   lastOutcome?: SessionLastOutcome;
+  /** Local patch (child-sessions-panel): written when the link of an old session is found. */
+  createdBySessionID?: SessionId | null;
   directory?: string;
   path?: string | null;
   timeUpdated?: number;
@@ -329,6 +334,8 @@ export interface ListSessionsInput {
   path?: string;
   roots?: boolean;
   taskTypes?: SessionTaskType[];
+  /** Local patch (child-sessions-panel): only the sessions this session created. */
+  createdBy?: SessionId;
   limit?: number;
 }
 

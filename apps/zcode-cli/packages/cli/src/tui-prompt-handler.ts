@@ -22,6 +22,13 @@ import { createCliHeadlessBrowserRuntime } from "./headless-browser.js";
 import { readRuntimeEventSubscriber } from "./runtime-event-subscriber.js";
 import { createTuiSessionEventRelay } from "./tui-session-event-relay.js";
 import { attachTuiAppQueries, readTuiSessionMetadata } from "./tui-prompt-handler-queries.js";
+// Local patch (child-sessions-panel).
+import {
+  attachTuiChildSessions,
+  createAppSubscriptions,
+  createLiveSessionSwitch,
+  type LiveCapableApp,
+} from "./tui-live-switch.js";
 import {
   createTuiProcessRuntimeState,
   prepareTuiAppRuntime,
@@ -56,6 +63,9 @@ import type {
   ModeCapableApp,
   RunDependencies,
 } from "./cli-types.js";
+
+// Local patch (child-sessions-panel): the app the TUI prompt handler creates, by a short name.
+type TuiApp = Awaited<ReturnType<NonNullable<RunDependencies["createZCodeApp"]>>>;
 
 export function createTuiSubmitPrompt(
   deps: RunDependencies,
@@ -138,6 +148,37 @@ export function createTuiSubmitPrompt(
     readSubscriber: readRuntimeEventSubscriber,
   });
 
+  // Local patch (child-sessions-panel): the panel of child sessions subscribes once; the
+  // subscription follows the app the window shows.
+  const childSessions = createAppSubscriptions<LiveCapableApp>(
+    (nextApp, notify) => nextApp.subscribeChildSessions?.(notify) ?? (() => undefined),
+  );
+  // Local patch (child-sessions-panel): the app the window leaves stays in the process while
+  // its family has work or a live child, and is closed on exit; without that it is closed as
+  // before. A session that is live in the process is shown as it is: nothing is closed or loaded.
+  const parkedApps = new Set<TuiApp>();
+  const releaseApp = async (targetApp: TuiApp): Promise<void> => {
+    if (targetApp !== app && targetApp.hasLiveWork?.()) {
+      parkedApps.add(targetApp);
+      return;
+    }
+    parkedApps.delete(targetApp);
+    await closeApp(targetApp);
+  };
+  const showApp = (nextApp: TuiApp): void => {
+    parkedApps.delete(nextApp);
+    app = nextApp;
+    sessionEventRelay.reattach();
+    modeState.current = readTuiMode(app, currentCliMode(modeState));
+    childSessions.follow(app as unknown as LiveCapableApp);
+  };
+  const liveSwitch = createLiveSessionSwitch({
+    current: () => app as unknown as LiveCapableApp | undefined,
+    parked: () => [...parkedApps] as unknown as LiveCapableApp[],
+    show: (nextApp) => showApp(nextApp as unknown as TuiApp),
+    release: (targetApp) => releaseApp(targetApp as unknown as TuiApp),
+  });
+
   const replaceApp = async (
     factory: () => Promise<Awaited<ReturnType<NonNullable<RunDependencies["createZCodeApp"]>>>>,
   ): Promise<CommandCenterApp> => {
@@ -145,11 +186,14 @@ export function createTuiSubmitPrompt(
     const nextApp = await factory();
     app = nextApp;
     if (previousApp && previousApp !== nextApp) {
-      await closeApp(previousApp);
+      // Local patch (child-sessions-panel): kept while its family has work or a live child.
+      await releaseApp(previousApp);
     }
     // 常驻订阅要跟着换 app 重挂：这里是 /new、/resume、/fork 共同的唯一收口，
     // 漏挂的后果是换 session 后 TUI 再也收不到出回合事件（dwf 进度、通知驱动回合）。
     sessionEventRelay.reattach();
+    // Local patch (child-sessions-panel).
+    childSessions.follow(app as unknown as LiveCapableApp);
     modeState.current = readTuiMode(app, currentCliMode(modeState));
     return app as unknown as CommandCenterApp;
   };
@@ -352,6 +396,8 @@ export function createTuiSubmitPrompt(
       await app?.recordInputHistory?.(input, kind);
     },
     resumeApp,
+    // Local patch (child-sessions-panel): /resume of a session that is live in this process.
+    switchToLiveSession: liveSwitch.switchTo,
     saveDefaultModelSelection: async (selection) => {
       const runtime = await processRuntime.providerRegistryRuntimePromise;
       if (!runtime?.modelSelectionConfigRepository) {
@@ -472,6 +518,8 @@ export function createTuiSubmitPrompt(
   attachTuiAppQueries(submitPrompt, getApp, {
     additionalWorkingDirectories: () => [...addedWorkingDirectories],
   });
+  // Local patch (child-sessions-panel): the sessions the current session created.
+  attachTuiChildSessions(submitPrompt, getApp, childSessions);
 
   submitPrompt.subscribeSessionEvents = (sink: (event: SessionEvent) => void) => {
     const unsubscribe = sessionEventRelay.addSink(sink);
@@ -494,6 +542,8 @@ export function createTuiSubmitPrompt(
   submitPrompt.close = async () => {
     closeHandlerPromise ??= (async () => {
       await closeApp();
+      // Local patch (child-sessions-panel): the apps kept in the background go with the process.
+      for (const parked of [...parkedApps]) await closeApp(parked);
       // Bug 根因：TUI 的 Session 切换和进程退出共用了 App close，不能在 /new 等路径
       // 提前关闭共享 Owner；只有整个 Prompt Handler 终态才做对称 shutdown。
       await runCliCleanupWithTimeout(

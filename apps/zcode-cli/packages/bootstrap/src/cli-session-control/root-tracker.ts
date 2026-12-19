@@ -89,12 +89,16 @@ export class CliRootTracker {
     };
     if (turnActive) this.turns.add(sessionId);
     this.sessions.set(sessionId, session);
+    // Local patch (child-sessions-panel): a root joined the process - the panel lists it now.
+    this.emit({ type: "change", sessionId });
     return { ...session };
   }
 
   forget(sessionId: string): void {
-    this.sessions.delete(sessionId);
+    const known = this.sessions.delete(sessionId);
     this.turns.delete(sessionId);
+    // Local patch (child-sessions-panel): a root left the process.
+    if (known) this.emit({ type: "change", sessionId });
   }
 
   onEvent(event: SessionEvent): void {

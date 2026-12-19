@@ -60,7 +60,9 @@ export {
 } from "./app-keyboard-helpers.js";
 
 type UseTuiKeyboardControlsOptions = {
-  readOnlyView?: { back(): void };
+  // Local patch (child-sessions-panel): Enter switches to the session the view shows, when
+  // the view shows one.
+  readOnlyView?: { back(): void; switchTo?(): void };
   abortControllerRef: MutableRefObject<AbortController | undefined>;
   approvalQueue: ApprovalPrompt[];
   busy: boolean;
@@ -184,6 +186,10 @@ export function useTuiKeyboardControls({
           if (key.name === "escape") {
             consumeKey(key);
             readOnlyView.back();
+          } else if (key.name === "return" && readOnlyView.switchTo) {
+            // Local patch (child-sessions-panel).
+            consumeKey(key);
+            readOnlyView.switchTo();
           } else if ((key.name === "c" || key.name === "y") && key.ctrl) {
             consumeKey(key);
             copyCurrentSelection();

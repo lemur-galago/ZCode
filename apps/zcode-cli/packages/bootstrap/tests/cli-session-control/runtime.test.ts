@@ -19,6 +19,8 @@ import type { ZCodeApp, ZCodeAppOptions } from "../../src/app/types.js";
 import { projectIdFromDirectory } from "../../src/app/paths.js";
 import { createRegistryBackedTestApp } from "../helpers/registry-backed-test-app.js";
 import { createCliSessionControlRuntime } from "../../src/cli-session-control/module.js";
+// Local patch (child-sessions-panel).
+import { liveSessionsOf } from "../../src/cli-session-control/live-sessions.js";
 import type {
   CliRootAppRequest,
   CliSessionControlRuntimeOptions,
@@ -214,6 +216,65 @@ describe("CLI session control runtime", () => {
     await expect(
       f.manager.control.createSession(f.ctx, { ...input, prompt: "changed" }),
     ).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  // Local patch (child-sessions-panel): the row of a created session, and of a fork, says who
+  // made it, and the live roots of the family are found through the control object.
+  it("writes the creator of a created session and of a fork to the store, and names the live roots", async () => {
+    const f = await fixture(async () => answer, undefined, "unverified-history", "build");
+    const created = await f.manager.control.createSession(f.ctx, {
+      prompt: "child",
+      requestId: "child",
+    });
+    await f.manager.control.waitSessions(f.ctx, {
+      operations: [created.operation!],
+      mode: "all",
+    });
+    const childId = created.session!.sessionId as SessionId;
+    expect(await f.store.listSessions({ createdBy: f.caller.sessionId })).toEqual([
+      expect.objectContaining({ id: childId, createdBySessionID: f.caller.sessionId }),
+    ]);
+    // The child created nothing.
+    expect(await f.store.listSessions({ createdBy: childId })).toEqual([]);
+
+    const messages = await f.manager.control.readSession(f.ctx, {
+      session: created.session!,
+      view: "messages",
+    });
+    if (messages.view !== "messages") throw new Error("Expected messages");
+    const target = messages.messages.findLast((message) => message.role === "assistant")!;
+    const fork = await f.manager.control.forkSession(f.ctx, {
+      session: created.session!,
+      atMessage: target.id,
+      requestId: "fork",
+    });
+    expect(fork.status).toBe("created");
+    expect(
+      (await f.store.getSession(fork.session!.sessionId as SessionId))?.createdBySessionID,
+    ).toBe(f.caller.sessionId);
+
+    const live = liveSessionsOf(f.manager.control)!;
+    expect(live.roots().map((root) => [root.app.sessionId, root.owned])).toEqual([
+      [f.caller.sessionId, false],
+      [childId, true],
+      [fork.session!.sessionId, true],
+    ]);
+    const heard: number[] = [];
+    const stop = live.subscribe(() => heard.push(1));
+    const sent = await f.manager.control.sendToSession(f.ctx, {
+      session: created.session!,
+      prompt: "again",
+      requestId: "again",
+    });
+    await f.manager.control.waitSessions(f.ctx, { operations: [sent.operation], mode: "all" });
+    expect(heard.length).toBeGreaterThan(0);
+    stop();
+    // The window shows the child: a root created from now on starts in the mode of the child.
+    const child = live.roots().find((root) => root.app.sessionId === childId)!.app;
+    await child.setMode("yolo");
+    live.focus(childId);
+    await f.manager.control.createSession(f.ctx, { prompt: "grandchild", requestId: "grandchild" });
+    expect(f.createRootApp.mock.calls.at(-1)![0]).toMatchObject({ mode: "yolo" });
   });
 
   it("uses the runtime FIFO and never completes queued input from the previous turn", async () => {

@@ -1116,4 +1116,14 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
     sql: `alter table session add column owner_project_path text;
           alter table session_purge add column owner_project_path text;`,
   },
+  {
+    id: "0028_session_created_by",
+    appVersion: "0.18.4",
+    touchedTables: ["session"],
+    // Local patch (child-sessions-panel): the session whose turn created this one with
+    // CreateSession or ForkSession. parent_id is not reused: it names a subagent child or a
+    // fork source. An old row keeps NULL in it.
+    sql: `alter table session add column created_by_session_id text;
+          create index if not exists session_created_by_idx on session(created_by_session_id);`,
+  },
 ];

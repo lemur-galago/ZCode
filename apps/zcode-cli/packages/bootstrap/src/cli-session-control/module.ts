@@ -36,6 +36,9 @@ import { CliOperationObservations } from "./observation.js";
 // the creator of a session.
 import { CliRootTracker } from "./root-tracker.js";
 import { createParentNotifier, type ParentNotificationTarget } from "./parent-notify.js";
+// Local patch (child-sessions-panel): the live roots of the family, found through the control
+// object every app of it holds; the creator of a session is written to its row.
+import { linkCreator, registerLiveSessions } from "./live-sessions.js";
 
 export type {
   CliRootAppRequest,
@@ -620,6 +623,9 @@ export function createCliSessionControlRuntime(
               await app.runtime.ensureSessionPersistedForExternalActivity(input.prompt, {
                 traceContext: trace(ctx, sessionId),
               });
+              // Local patch (child-sessions-panel): the session row exists now - it says who
+              // created the session, so that the panel finds it after a restart.
+              await linkCreator(options.sessionStore, sessionId, ctx.rootSession.sessionId);
               validate(ctx, grant);
               const first = await submit(ctx, root, input.prompt, input.requestId, grant);
               return {
@@ -797,9 +803,12 @@ export function createCliSessionControlRuntime(
               root.createdBy = ctx.rootSession.sessionId;
               assertOpen();
               await app.resume({ traceContext: trace(ctx, childId) });
-              // Local patch (child-session-attention): the start mode came from the factory; the
+              // Local patch (child-sessions-attention): the start mode came from the factory; the
               // setMode that fixed the fork to build wrote the project default, see createSession.
               root.prepared = true;
+              // Local patch (child-sessions-panel): the fork says who made it, as a created
+              // session does.
+              await linkCreator(options.sessionStore, childId, ctx.rootSession.sessionId);
               return {
                 requestId: input.requestId,
                 status: "created" as const,
@@ -838,6 +847,20 @@ export function createCliSessionControlRuntime(
         });
         return { expired, close: () => clearTimeout(timer) };
       },
+    },
+  });
+  // Local patch (child-sessions-panel): the panel of the interface reads the roots of the family
+  // through the control object, which every app of the family holds.
+  registerLiveSessions(control, {
+    roots: () =>
+      [...roots.values()].map((root) => {
+        const tracked = tracker.get(root.app.sessionId);
+        return { app: root.app, owned: root.owned, ...(tracked ? { tracked } : {}) };
+      }),
+    subscribe: (listener) => tracker.subscribe(() => listener()),
+    focus: (sessionId) => {
+      const root = roots.get(sessionId);
+      if (root) mainRoot = root;
     },
   });
 

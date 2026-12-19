@@ -377,6 +377,24 @@ export function createCommandCenter(deps: CommandCenterDeps): TuiSubmitPrompt {
         };
       }
 
+      // Local patch (child-sessions-panel): a session that is live in this process - one the
+      // window's session created, or its creator - is shown as it is: nothing is loaded and
+      // nothing is stopped.
+      const live = command.args ? await deps.switchToLiveSession?.(command.args) : undefined;
+      if (live)
+        return {
+          mode: deps.getMode?.(),
+          locale: live.app.getLocale?.(),
+          model: live.app.getModel?.(),
+          theme: live.app.getTheme?.(),
+          resetSessionProjection: true,
+          restoredMessages: live.restoredMessages,
+          response: `Session ${live.app.sessionId} is running in this process; the window shows it as it is.`,
+          sessionTitle: await live.app.getSessionTitle?.(),
+          thoughtLevel: live.app.getThoughtLevel?.(),
+          traceId: live.app.traceId,
+        };
+
       const app = await deps.resumeApp(command.args || undefined);
       const result = await app.resume({
         onEvent: options.onEvent,
