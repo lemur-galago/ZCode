@@ -9,6 +9,7 @@ import { it } from "vitest";
 import { z } from "zod";
 import { createSqliteSessionStore } from "@zcode/adapters/storage";
 import { isTranscriptVisibleMessage } from "../../src/active-transcript/index.js";
+import { projectIdFromDirectory } from "../../src/app/paths.js";
 import {
   LOCAL_TOOL_SEARCH_NAME,
   createMessageId,
@@ -398,7 +399,13 @@ it("runs all eight session tools in a standalone CLI process and reopens its SQL
     } finally {
       seeded.close();
     }
-    // 直接启动生产 main；合法 --mode 参数只授权 actor，目标独立 build 权限由 owner 维护。
+    // Local patch (child-session-attention): the session tools ask in build, and the headless actor
+    // has no surface to answer on. The user allowed them in this project before, which is what
+    // "Always allow in this project" writes.
+    await allowInProject(database, workspace, TOOLS);
+    // 直接启动生产 main。Local patch (child-session-attention): the actor runs in build and the
+    // project allows its session tools, because a root takes the mode of the main session now: a
+    // yolo actor would give a yolo target, and the stable fork below refuses a source in yolo.
     child = spawn(
       process.execPath,
       [
@@ -409,7 +416,7 @@ it("runs all eight session tools in a standalone CLI process and reopens its SQL
         "-p",
         ACTOR,
         "--mode",
-        "yolo",
+        "build",
         "--toolsearch-mode",
         "local",
         "--output-format",
@@ -566,6 +573,20 @@ it("runs all eight session tools in a standalone CLI process and reopens its SQL
     });
   }
 }, 90_000);
+
+// Local patch (child-session-attention): "Always allow in this project" keeps its rules in the
+// session store, by the project of the working directory; the test writes what that choice writes.
+async function allowInProject(database: string, workspace: string, tools: readonly string[]) {
+  const store = await createSqliteSessionStore({ dbPath: database });
+  try {
+    await store.saveProjectPermission({
+      projectID: projectIdFromDirectory(workspace),
+      permission: { version: 1, allow: tools.map((toolName) => ({ toolName })) },
+    });
+  } finally {
+    store.close();
+  }
+}
 
 async function writeConfig(directory: string, baseUrl: string) {
   await Promise.all([

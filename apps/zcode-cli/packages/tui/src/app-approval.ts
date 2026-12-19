@@ -7,6 +7,8 @@ import { approvalDecisions } from "./app-model.js";
 import { clampIndex } from "./app-input.js";
 import { handleQuestionKey } from "./app-question-state.js";
 import { asRecord, stringField } from "./state.js";
+// Local patch (approval-window): the keys that move the window of the request.
+import { scrolledOffset } from "./app-approval-window.js";
 
 const COMMAND_INPUT_FIELD = "command";
 const DESCRIPTION_INPUT_FIELD = "description";
@@ -23,6 +25,17 @@ export function handleApprovalKey(
 ): void {
   if (approval.questionState) {
     handleQuestionKey(key, approval, setApprovalQueue, setStatus);
+    return;
+  }
+
+  // Local patch (approval-window): the body of the request scrolls under the decisions,
+  // which keep Up and Down for themselves.
+  const scrolled = scrolledOffset(key, approval.window);
+  if (scrolled !== undefined) {
+    setApprovalQueue((current) => {
+      const [first, ...rest] = current;
+      return first === approval ? [{ ...first, bodyScroll: scrolled }, ...rest] : current;
+    });
     return;
   }
 

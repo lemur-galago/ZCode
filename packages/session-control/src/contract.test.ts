@@ -173,4 +173,23 @@ describe("session-control public wire contracts", () => {
       }).success,
     ).toBe(false);
   });
+  // Local patch (child-session-attention): a row of the list says what its session waits for.
+  it("carries the attention of a session in its list row, optional and of two kinds only", () => {
+    const summary = {
+      session: { kind: "cli", workspacePath: "/workspace", sessionId: "sess_session" },
+      title: "Session",
+      status: "needs_attention",
+      availableActions: ["readSession"],
+    };
+    const row = (attention: unknown) => ({ sessions: [{ ...summary, attention }] });
+    expect(listSessionsResultSchema.safeParse(row(undefined)).success).toBe(true);
+    expect(
+      listSessionsResultSchema.safeParse(row({ kind: "question", message: "Which stand?" })).success,
+    ).toBe(true);
+    expect(listSessionsResultSchema.safeParse(row({ kind: "approval" })).success).toBe(true);
+    expect(listSessionsResultSchema.safeParse(row({ kind: "other" })).success).toBe(false);
+    expect(
+      listSessionsResultSchema.safeParse(row({ kind: "question", message: 1 })).success,
+    ).toBe(false);
+  });
 });

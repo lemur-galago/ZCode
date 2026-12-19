@@ -14,6 +14,8 @@ import type {
   TuiSelectionInput,
   TuiSelectionPending,
 } from "./types.js";
+// Local patch (approval-window): the window of the body of the panel as it was drawn.
+import type { BodyWindow } from "./app-approval-window.js";
 import type { ModifiedFileStat } from "./app-modified-files.js";
 export type { ModifiedFileStat } from "./app-modified-files.js";
 
@@ -128,6 +130,9 @@ export type ApprovalDecision = "allow_once" | "allow_project" | "deny";
 export type QuestionPromptState = {
   annotations: Record<string, AskUserQuestionAnnotation>;
   answers: Record<string, string>;
+  // Local patch (approval-window): the first line of the body the panel is to show, and the
+  // window it showed last (written by the panel, read by the keys).
+  bodyScroll?: number;
   currentQuestionIndex: number;
   editingOther: boolean;
   input: AskUserQuestionInput;
@@ -136,15 +141,19 @@ export type QuestionPromptState = {
   otherText: Record<string, string>;
   reviewing: boolean;
   selectedOptionIndex: number;
+  window?: BodyWindow;
 };
 
 export type ApprovalPrompt = {
+  // Local patch (approval-window): see QuestionPromptState.
+  bodyScroll?: number;
   cleanup: () => void;
   questionState?: QuestionPromptState;
   reject: (error: Error) => void;
   request: PermissionBrokerRequest;
   resolve: (result: PermissionBrokerResult) => void;
   selectedDecision: ApprovalDecision;
+  window?: BodyWindow;
 };
 
 export type ActiveSelectionPending = TuiSelectionPending & {

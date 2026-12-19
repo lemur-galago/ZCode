@@ -4,6 +4,11 @@
 // however the session was named. The tab shows the title of the session now,
 // as Kimi CLI does, and the name of the product until there is one. Nothing is
 // restored on exit: the title the shell had is not known to the program.
+//
+// Local patch (child-session-attention): the tab also says that the session
+// waits for the user - a question, an approval. A session that waits is found
+// among the tabs of the terminal without opening each of them. The marks stand
+// before the title, where the cut of a long title does not reach them.
 
 import type { TuiSetTerminalTitle } from "./types.js";
 
@@ -14,6 +19,9 @@ export const TERMINAL_TITLE_MAX_LENGTH = 80;
 
 const ESCAPE = "\u001b";
 const BEL = "\u0007";
+
+/** What the requests waiting in the panel are: a question is answered, the rest approved. */
+export type AttentionCounts = { approvals: number; questions: number };
 
 /** Control characters, C0 and C1, are not text of a title; an escape sequence of a title must not reach the terminal as one. */
 const CONTROL = /[\u0000-\u001f\u007f-\u009f]/g;
@@ -28,6 +36,39 @@ export function terminalTitleLabel(title: string | undefined): string {
   const points = Array.from(flat);
   if (points.length <= TERMINAL_TITLE_MAX_LENGTH) return flat;
   return `${points.slice(0, TERMINAL_TITLE_MAX_LENGTH - 1).join("")}…`;
+}
+
+/** The requests of the queue by what they wait for. */
+export function attentionCounts(
+  queue: ReadonlyArray<{ questionState?: unknown }>,
+): AttentionCounts {
+  const counts: AttentionCounts = { approvals: 0, questions: 0 };
+  for (const item of queue) {
+    if (item.questionState) counts.questions += 1;
+    else counts.approvals += 1;
+  }
+  return counts;
+}
+
+/**
+ * `[?] 1 [!] 2`: a question under the sign of a question, an approval under
+ * the sign of a warning; a kind that waits for nothing is left out.
+ */
+export function attentionMarks(counts: AttentionCounts): string | undefined {
+  const marks = [
+    ...(counts.questions > 0 ? [`[?] ${counts.questions}`] : []),
+    ...(counts.approvals > 0 ? [`[!] ${counts.approvals}`] : []),
+  ];
+  return marks.length > 0 ? marks.join(" ") : undefined;
+}
+
+/** The title as the tab shows it while the session waits: the marks, a dot, the title. */
+export function terminalTitleWithAttention(
+  title: string | undefined,
+  counts: AttentionCounts,
+): string | undefined {
+  const marks = attentionMarks(counts);
+  return marks ? `${marks} · ${terminalTitleLabel(title)}` : title;
 }
 
 /** OSC 0 names the window and its icon; BEL closes the sequence. */

@@ -369,7 +369,9 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
             runtimeConfig: {
               workingDirectory: request.cwd,
               taskType: request.resume ? "fork" : "interactive",
-              mode: "build",
+              // Local patch (child-session-attention): the manager names the start mode of the
+              // root - the mode of the main session; build when it names none.
+              mode: request.mode ?? "build",
             },
           });
           if (request.model) {

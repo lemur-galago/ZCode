@@ -6,6 +6,36 @@ import type { KeyEvent } from "@mbears/opentui-core";
 import type React from "react";
 import type { ApprovalPrompt, QuestionPromptState } from "./app-model.js";
 import { clampIndex, printableKey } from "./app-input.js";
+// Local patch (approval-window): the keys move the window of the panel, and keep the
+// selected option in it.
+import { offsetKeepingRow, scrolledOffset } from "./app-approval-window.js";
+
+/** The key of the row of an option; the answer typed by the user is the option "Other". */
+export function optionRowKey(label: string): string {
+  return `option-${label}`;
+}
+
+/** The key of the row of the option the question points at now. */
+export function selectedOptionRowKey(state: QuestionPromptState): string | undefined {
+  const question = state.input.questions[state.currentQuestionIndex];
+  if (!question) return undefined;
+  const label =
+    state.selectedOptionIndex === question.options.length
+      ? "Other"
+      : question.options[state.selectedOptionIndex]?.label;
+  return label === undefined ? undefined : optionRowKey(label);
+}
+
+// Local patch (approval-window): the window of the panel as it was drawn says where the
+// rows are; the offset that has the selected option in the window is kept for the next one.
+// The first option is asked back to the top: its question is read again.
+function keepSelectedOptionInWindow(draft: QuestionPromptState): void {
+  if (!draft.window || draft.selectedOptionIndex === 0) {
+    delete draft.bodyScroll;
+    return;
+  }
+  draft.bodyScroll = offsetKeepingRow(draft.window, selectedOptionRowKey(draft), draft.window.offset);
+}
 
 export function createQuestionPromptState(input: AskUserQuestionInput): QuestionPromptState {
   return {
@@ -67,12 +97,14 @@ export function handleQuestionKey(
   if (key.name === "up" || printableKey(key)?.toLowerCase() === "k") {
     update((draft) => {
       draft.selectedOptionIndex = clampIndex(draft.selectedOptionIndex - 1, otherIndex + 1);
+      keepSelectedOptionInWindow(draft);
     });
     return;
   }
   if (key.name === "down" || printableKey(key)?.toLowerCase() === "j") {
     update((draft) => {
       draft.selectedOptionIndex = clampIndex(draft.selectedOptionIndex + 1, otherIndex + 1);
+      keepSelectedOptionInWindow(draft);
     });
     return;
   }
@@ -102,6 +134,7 @@ export function handleQuestionKey(
     update((draft) => {
       draft.selectedOptionIndex = clampIndex(selected, otherIndex + 1);
       if (question.multiSelect) toggleQuestionSelection(draft);
+      keepSelectedOptionInWindow(draft);
     });
     return;
   }
@@ -138,11 +171,22 @@ function handleQuestionReviewKey(
     denyQuestion(approval, setApprovalQueue, setStatus);
     return;
   }
+  // Local patch (approval-window): a review taller than the window of the panel scrolls
+  // under its hint. PgUp keeps its meaning here: back to the last question.
+  const scrolled = scrolledOffset(key, state.window, { pageUp: false });
+  if (scrolled !== undefined) {
+    update((draft) => {
+      draft.bodyScroll = scrolled;
+    });
+    return;
+  }
   if (key.name === "tab" || key.name === "pageup") {
     update((draft) => {
       draft.reviewing = false;
       draft.currentQuestionIndex = key.name === "pageup" ? draft.input.questions.length - 1 : 0;
       draft.selectedOptionIndex = 0;
+      // Local patch (approval-window): the question starts at its first line.
+      delete draft.bodyScroll;
     });
   }
 }
@@ -166,6 +210,8 @@ function handleOtherAnswerKey(
       draft.selectedOptionIndex = target.options.length;
       draft.editingOther = false;
       draft.otherBuffer = "";
+      // Local patch (approval-window): back from the field, the window follows the selection again.
+      delete draft.bodyScroll;
       if (target.multiSelect) {
         draft.multiSelections[target.question] = [
           ...new Set([...(draft.multiSelections[target.question] ?? []), "Other"]),
@@ -179,6 +225,7 @@ function handleOtherAnswerKey(
     update((draft) => {
       draft.editingOther = false;
       draft.otherBuffer = "";
+      delete draft.bodyScroll;
     });
     setStatus("Other input cancelled.");
     return;
@@ -245,6 +292,8 @@ function submitQuestionAnswer(
       draft.currentQuestionIndex += 1;
       draft.selectedOptionIndex = 0;
     }
+    // Local patch (approval-window): the next question, and the review, start at their first line.
+    delete draft.bodyScroll;
   });
   setStatus("Review answers, then press Enter to submit.");
 }
@@ -272,6 +321,8 @@ function skipQuestionAnswer(
       draft.currentQuestionIndex += 1;
       draft.selectedOptionIndex = 0;
     }
+    // Local patch (approval-window): see submitQuestionAnswer.
+    delete draft.bodyScroll;
   });
   setStatus(
     state.currentQuestionIndex >= state.input.questions.length - 1

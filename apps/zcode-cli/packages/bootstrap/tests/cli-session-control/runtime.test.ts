@@ -8,11 +8,15 @@ import {
   createPartId,
   createSessionId,
   type MessageId,
+  type CollaborationMode,
+  type PermissionBrokerResult,
   type SessionId,
   type ModelRequest,
   type ModelResult,
 } from "@zcode/contracts";
 import type { CliTrustedContext } from "@zcode/session-control/contracts";
+import type { ZCodeApp, ZCodeAppOptions } from "../../src/app/types.js";
+import { projectIdFromDirectory } from "../../src/app/paths.js";
 import { createRegistryBackedTestApp } from "../helpers/registry-backed-test-app.js";
 import { createCliSessionControlRuntime } from "../../src/cli-session-control/module.js";
 import type {
@@ -32,15 +36,43 @@ const answer: ModelResult = {
   finishReason: "stop",
   usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
 };
+// Local patch (child-session-attention): a model answer that calls a tool, and the request texts
+// of one run, to tell the turn of a session from the turn that a notification woke.
+const toolAnswer = (id: string, name: string, input: Record<string, unknown>): ModelResult => ({
+  text: "",
+  finishReason: "tool-calls",
+  usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+  toolCalls: [{ id, name, input }],
+});
+function userTexts(request: ModelRequest): string {
+  return request.messages
+    .filter((message) => message.role === "user")
+    .map((message) => (typeof message.content === "string" ? message.content : JSON.stringify(message.content)))
+    .join("\n");
+}
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
+// Local patch (child-session-attention): one turn of the main session, to the end. A creator
+// that is told about its session has made a turn before - the tool call happens inside one.
+async function runCreatorTurn(f: { caller: ZCodeApp }) {
+  const admission = await f.caller.sendInput("creator turn");
+  if (admission.kind === "started_turn") await admission.completion;
+}
+
 async function fixture(
   generateText: (request: ModelRequest) => Promise<ModelResult>,
   limits?: CliSessionControlRuntimeOptions["limits"],
   provenance: "new-independent-root" | "unverified-history" = "unverified-history",
+  // Local patch (child-session-attention): the mode of the main session, which a new root
+  // starts in. The stable fork is refused from a root in yolo (a rule of upstream), so the tests
+  // of the fork run the main session in build.
+  mainMode: CollaborationMode = "yolo",
+  // What the Apps of the fixture are built with on top of the defaults - a permission broker
+  // that waits, for a session that needs attention.
+  appOptions: Pick<ZCodeAppOptions, "permissionBroker"> = {},
 ) {
   const cwd = await mkdtemp(join(tmpdir(), "zcode-cli-control-"));
   const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
@@ -58,6 +90,7 @@ async function fixture(
   });
   const createRootApp = vi.fn(async (input: CliRootAppRequest) => {
     const app = await createRegistryBackedTestApp({
+      permissionBroker: appOptions.permissionBroker,
       env: { ZCODE_STORAGE_DIR: cwd },
       skipUserConfig: true,
       sessionId: input.sessionId,
@@ -90,6 +123,9 @@ async function fixture(
       runtimeConfig: {
         workingDirectory: input.cwd,
         taskType: input.resume ? "fork" : "interactive",
+        // Local patch (child-session-attention): as the factory of the App does, the mode the
+        // manager asks for is the mode the new root starts in.
+        ...(input.mode ? { mode: input.mode } : {}),
       },
     });
     if (input.model) await app.setModel(input.model);
@@ -108,8 +144,9 @@ async function fixture(
     cwd,
     resume: false,
   });
-  // 当前调用者可为 yolo；新根必须使用自己的配置，不能继承此模式。
-  await caller.setMode("yolo");
+  // Local patch (child-session-attention): the caller may run in any mode; the new root starts
+  // in that mode too, see the tests of the inherited mode below.
+  await caller.setMode(mainMode);
   manager.attachRoot(caller, provenance);
   cleanup.push(async () => {
     await manager.close();
@@ -149,7 +186,8 @@ describe("CLI session control runtime", () => {
     const session = await f.store.getSession(created.session!.sessionId as SessionId);
     expect(session).toMatchObject({ taskType: "interactive", directory: f.cwd });
     expect(session?.parentID).toBeUndefined();
-    expect(f.createRootApp.mock.calls[1]![0]).not.toHaveProperty("mode");
+    // Local patch (child-session-attention): the new root is asked for in the mode of the caller.
+    expect(f.createRootApp.mock.calls[1]![0]).toMatchObject({ mode: "yolo" });
     expect(
       await f.manager.control.waitSessions(f.ctx, {
         operations: [created.operation!],
@@ -355,7 +393,7 @@ describe("CLI session control runtime", () => {
     ).rejects.toMatchObject({ code: "unavailable" });
   });
   it("renames and forks a stable completed message into an independent safe-mode root", async () => {
-    const f = await fixture(async () => answer);
+    const f = await fixture(async () => answer, undefined, "unverified-history", "build");
     const created = await f.manager.control.createSession(f.ctx, {
       prompt: "parent",
       requestId: "parent",
@@ -508,7 +546,7 @@ describe("CLI session control runtime", () => {
   });
 
   it("preserves the committed fork reference when its runtime factory fails", async () => {
-    const f = await fixture(async () => answer);
+    const f = await fixture(async () => answer, undefined, "unverified-history", "build");
     const factory = f.createRootApp.getMockImplementation()!;
     f.createRootApp.mockImplementationOnce(async (request) => {
       const app = await factory(request);
@@ -716,7 +754,7 @@ describe("CLI session control runtime", () => {
   });
 
   it("rejects an App-control unsafe fork at the real owner without a child database row", async () => {
-    const f = await fixture(async () => answer);
+    const f = await fixture(async () => answer, undefined, "unverified-history", "build");
     const created = await f.manager.control.createSession(f.ctx, {
       prompt: "App fork source",
       requestId: "app-fork-source",
@@ -781,5 +819,156 @@ describe("CLI session control runtime", () => {
       target,
     });
     expect((await f.store.getSession(safeId))?.permission).toEqual({ mode: "build" });
+  });
+
+  // Local patch (child-session-attention): a new root takes the mode of the main session of the
+  // process instead of a fixed build. The setMode the old code called on the fresh root counted
+  // as a change of the project default and reset it to build, so the next session of the project
+  // started in build however the user had set it up.
+  it("gives a new root the mode of the main session and leaves the project mode alone", async () => {
+    const f = await fixture(async () => answer);
+    const created = await f.manager.control.createSession(f.ctx, {
+      prompt: "first request",
+      requestId: "inherit-mode",
+    });
+    expect(f.createRootApp.mock.calls[1]![0]).toMatchObject({ mode: "yolo" });
+    const child = (await f.createRootApp.mock.results[1]!.value) as typeof f.caller;
+    expect(child.getMode()).toBe("yolo");
+    // The main session of the fixture set yolo before the child was created; that is what stays.
+    expect(f.store.getProjectPermissionMode?.(projectIdFromDirectory(f.cwd))).toBe("yolo");
+    await vi.waitFor(async () => {
+      expect(
+        (await f.manager.control.listSessions(f.ctx, {})).sessions.find(
+          (session) => session.session.sessionId === created.session!.sessionId,
+        ),
+      ).toMatchObject({ status: "idle" });
+    });
+  });
+
+  it("aligns a live root with the mode of the main session when work is sent to it", async () => {
+    const f = await fixture(async () => answer);
+    const created = await f.manager.control.createSession(f.ctx, {
+      prompt: "first request",
+      requestId: "align-mode",
+    });
+    const child = (await f.createRootApp.mock.results[1]!.value) as typeof f.caller;
+    await vi.waitFor(async () => {
+      expect(
+        (await f.manager.control.readSession(f.ctx, {
+          session: created.session!,
+          view: "summary",
+        })),
+      ).toMatchObject({ summary: { status: "idle" } });
+    });
+    await f.caller.setMode("guarded");
+    await f.manager.control.sendToSession(f.ctx, {
+      session: created.session!,
+      prompt: "next request",
+      requestId: "align-mode-send",
+    });
+    expect(child.getMode()).toBe("guarded");
+  });
+
+  it("wakes the creator of a session when the turn of the session ends", async () => {
+    const prompts: string[] = [];
+    const f = await fixture(async (request) => {
+      prompts.push(userTexts(request));
+      return answer;
+    });
+    // The creator made a turn before it created the session, as it does when the tool call
+    // happens inside a turn; a session without a turn is not in the store yet.
+    await runCreatorTurn(f);
+    const created = await f.manager.control.createSession(f.ctx, {
+      prompt: "first request",
+      requestId: "notify-turn-end",
+    });
+    // The creator runs no turn of its own: the notification starts one, as the end of a
+    // background command does. A turn of the creator takes seconds, so the wait is long.
+    await vi.waitFor(
+      () => {
+        const woken = prompts.find(
+          (text) => text.includes("<session-event") && text.includes('event="turn_complete"'),
+        );
+        expect(woken).toBeDefined();
+        expect(woken).toContain(created.session!.sessionId);
+        expect(woken).toContain("A session you created has finished its turn");
+      },
+      { timeout: 15_000, interval: 100 },
+    );
+  });
+
+  it("tells the creator when its session waits for an answer, as a question", async () => {
+    const decision = deferred<PermissionBrokerResult>();
+    const prompts: string[] = [];
+    const question = "Which stand should the schema be checked on?";
+    const f = await fixture(
+      async (request) => {
+        const text = userTexts(request);
+        prompts.push(text);
+        if (!text.includes("E2E_BACKGROUND_QUESTION")) return answer;
+        if (request.messages.some((message) => message.role === "tool")) return answer;
+        return toolAnswer("background-question", "AskUserQuestion", {
+          questions: [
+            {
+              header: "Stand",
+              multiSelect: false,
+              options: [
+                { label: "yourpharm", description: "the test stand" },
+                { label: "medway", description: "the production stand" },
+              ],
+              question,
+            },
+          ],
+        });
+      },
+      undefined,
+      "unverified-history",
+      "yolo",
+      { permissionBroker: { requestPermission: () => decision.promise } },
+    );
+    await runCreatorTurn(f);
+    const created = await f.manager.control.createSession(f.ctx, {
+      prompt: "E2E_BACKGROUND_QUESTION",
+      requestId: "notify-question",
+    });
+    await vi.waitFor(
+      () => {
+        const woken = prompts.find(
+          (text) => text.includes("<session-event") && text.includes('attention="question"'),
+        );
+        expect(woken).toBeDefined();
+        expect(woken).toContain(created.session!.sessionId);
+        expect(woken).toContain(question);
+      },
+      { timeout: 15_000, interval: 100 },
+    );
+    await vi.waitFor(
+      async () => {
+        expect(
+          (await f.manager.control.listSessions(f.ctx, {})).sessions.find(
+            (session) => session.session.sessionId === created.session!.sessionId,
+          ),
+        ).toMatchObject({
+          status: "needs_attention",
+          attention: { kind: "question", message: question },
+        });
+      },
+      { timeout: 15_000, interval: 100 },
+    );
+    expect(
+      await f.manager.control.waitSessions(f.ctx, {
+        operations: [created.operation!],
+        mode: "all",
+        timeoutMs: 0,
+      }),
+    ).toMatchObject({
+      status: "completed",
+      operations: [{ status: "needs_attention", attention: { kind: "question", message: question } }],
+    });
+    decision.resolve({
+      decision: "deny",
+      reason: "Denied by the test",
+      resolvedAt: new Date(),
+    });
   });
 });

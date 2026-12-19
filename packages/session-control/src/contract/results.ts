@@ -6,13 +6,16 @@ import {
   sessionRefSchema,
   type SessionRef,
 } from "#session-control/contract/common";
-import { operationRefSchema } from "#session-control/contract/observation";
+import { attentionSchema, operationRefSchema } from "#session-control/contract/observation";
 
 export const sessionSummarySchema = z.strictObject({
   session: sessionRefSchema,
   title: z.string(),
   status: z.enum(["unknown", "idle", "running", "needs_attention"]),
   availableActions: z.array(actionSchema),
+  // The same attention an operation snapshot carries, so a list row tells a question from an
+  // approval without a WaitSessions call. Optional: a row without it waits for nothing known.
+  attention: attentionSchema.optional(),
   updatedAt: z.string().optional(),
   executionId: identifierSchema.optional(),
   archived: z.boolean().optional(),

@@ -1,17 +1,29 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createTestRenderer } from "@mbears/opentui-core/testing";
-import { SessionEventType, type SessionEvent, type UiThemeMode } from "@zcode/contracts";
+import {
+  ASK_USER_QUESTION_TOOL_NAME,
+  SessionEventType,
+  type PermissionBrokerRequest,
+  type PermissionBrokerResult,
+  type SessionEvent,
+  type UiThemeMode,
+} from "@zcode/contracts";
 import React, { act } from "react";
+import { testRender } from "@mbears/opentui-react/test-utils";
 import {
   TERMINAL_TITLE_FALLBACK,
   TERMINAL_TITLE_MAX_LENGTH,
+  attentionCounts,
+  attentionMarks,
   createTerminalTitleWriter,
   terminalTitleLabel,
   terminalTitleSequence,
+  terminalTitleWithAttention,
 } from "../src/app-terminal-title.js";
+import { TuiApp } from "../src/app.js";
 import { runTuiWithRenderer } from "../src/tui.js";
-import type { TuiOptions } from "../src/types.js";
+import type { TuiOptions, TuiRequestPermission } from "../src/types.js";
 
 // Local patch (terminal-title): the tab of a terminal shows the title a program
 // sets, and the tab of the IDE is named after it. The TUI never set one, so the
@@ -275,4 +287,141 @@ function titleEvent(id: string, sessionId: string, title: string): SessionEvent 
     traceId: "trace-1",
     type: SessionEventType.SessionTitleUpdated,
   } as SessionEvent;
+}
+
+// Local patch (child-session-attention): the tab of the terminal says that the
+// session waits for the user - a question, an approval - before its title, so
+// that a session that waits is found among the tabs without opening each.
+
+test("the title carries what the session waits for: questions, approvals, each with its count", () => {
+  assert.deepEqual(attentionCounts([]), { approvals: 0, questions: 0 });
+  assert.deepEqual(
+    attentionCounts([{ questionState: {} }, {}, { questionState: {} }, {}]),
+    { approvals: 2, questions: 2 },
+  );
+  assert.equal(attentionMarks({ approvals: 0, questions: 0 }), undefined);
+  assert.equal(attentionMarks({ approvals: 1, questions: 0 }), "[!] 1");
+  assert.equal(attentionMarks({ approvals: 0, questions: 1 }), "[?] 1");
+  assert.equal(attentionMarks({ approvals: 2, questions: 1 }), "[?] 1 [!] 2");
+  // Nothing waits: the title is the title.
+  assert.equal(terminalTitleWithAttention("Stage 0", { approvals: 0, questions: 0 }), "Stage 0");
+  assert.equal(terminalTitleWithAttention(undefined, { approvals: 0, questions: 0 }), undefined);
+  assert.equal(
+    terminalTitleWithAttention("Stage 0", { approvals: 1, questions: 1 }),
+    "[?] 1 [!] 1 · Stage 0",
+  );
+  assert.equal(
+    terminalTitleWithAttention(undefined, { approvals: 1, questions: 0 }),
+    `[!] 1 · ${TERMINAL_TITLE_FALLBACK}`,
+  );
+  // A long title is cut by its end: the marks stay.
+  const long = terminalTitleWithAttention("x".repeat(TERMINAL_TITLE_MAX_LENGTH + 20), {
+    approvals: 0,
+    questions: 1,
+  });
+  assert.ok(long?.startsWith("[?] 1 · x"));
+  assert.equal(terminalTitleLabel(long).length, TERMINAL_TITLE_MAX_LENGTH);
+});
+
+test("the tab of a session that waits says so, and stops when nothing waits any more", async () => {
+  const titles: Array<string | undefined> = [];
+  let registered: TuiRequestPermission | undefined;
+  let view: Awaited<ReturnType<typeof testRender>> | undefined;
+  const options: TuiOptions = {
+    getMainSessionId: () => SESSION_ID,
+    initialSessionTitle: "Stage 0",
+    noColor: true,
+    registerPermissionRequester: (requestPermission) => {
+      registered = requestPermission;
+      return () => undefined;
+    },
+    setTerminalTitle: (title) => {
+      titles.push(title);
+    },
+    stderr: process.stderr,
+    stdin: process.stdin,
+    stdout: process.stdout,
+    submitPrompt: async () => ({ response: "unused" }),
+  };
+
+  try {
+    await act(async () => {
+      view = await testRender(
+        React.createElement(TuiApp, {
+          copySelection: async () => ({ kind: "empty" as const }),
+          hasCopyableSelection: () => false,
+          onExit: () => undefined,
+          options,
+        }),
+        { height: 30, kittyKeyboard: true, otherModifiersMode: true, width: 100 },
+      );
+      await view.renderOnce();
+    });
+    assert.ok(view && registered);
+    assert.equal(titles.at(-1), "Stage 0");
+
+    let approval: Promise<PermissionBrokerResult> | undefined;
+    let question: Promise<PermissionBrokerResult> | undefined;
+    await act(async () => {
+      approval = registered!(waitingRequest("Bash", { command: "ls -la" }));
+    });
+    assert.equal(titles.at(-1), "[!] 1 · Stage 0");
+    await act(async () => {
+      question = registered!(waitingRequest(ASK_USER_QUESTION_TOOL_NAME, questionInput));
+    });
+    assert.equal(titles.at(-1), "[?] 1 [!] 1 · Stage 0");
+
+    // The approval comes first: Enter confirms the Deny the panel points at.
+    await act(async () => {
+      await view!.mockInput!.pressEnter();
+    });
+    assert.equal((await approval!).decision, "deny");
+    assert.equal(titles.at(-1), "[?] 1 · Stage 0");
+
+    // The question: Enter takes the first option, Enter again submits the answers.
+    await act(async () => {
+      await view!.mockInput!.pressEnter();
+    });
+    assert.equal(titles.at(-1), "[?] 1 · Stage 0");
+    await act(async () => {
+      await view!.mockInput!.pressEnter();
+    });
+    assert.equal((await question!).decision, "modify");
+    assert.equal(titles.at(-1), "Stage 0");
+    assert.equal(titles.filter((title) => title?.includes("[!]")).length, 2);
+  } finally {
+    await act(async () => {
+      view?.renderer.destroy();
+    });
+  }
+});
+
+const questionInput = {
+  questions: [
+    {
+      header: "Stand",
+      multiSelect: false,
+      options: [
+        { description: "the test stand", label: "yourpharm" },
+        { description: "the other stand", label: "medway" },
+      ],
+      question: "Which stand?",
+    },
+  ],
+};
+
+function waitingRequest(toolName: string, input: unknown): PermissionBrokerRequest {
+  return {
+    input,
+    mode: "build",
+    reason: "Tool has side effects and requires approval",
+    requestedAt: new Date(0),
+    requestId: `permission-${toolName}`,
+    riskLevel: "medium",
+    ruleId: "mode.build.sideEffect",
+    sessionId: SESSION_ID as PermissionBrokerRequest["sessionId"],
+    toolCallId: `tool-${toolName}` as PermissionBrokerRequest["toolCallId"],
+    toolName,
+    traceId: "trace-1" as PermissionBrokerRequest["traceId"],
+  };
 }

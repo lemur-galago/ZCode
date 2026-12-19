@@ -5,6 +5,7 @@ import {
   createRootTraceContext,
   createSessionId,
   SessionEventType,
+  type CollaborationMode,
   type MessageWithParts,
   type SessionId,
   type SessionInfo,
@@ -31,6 +32,10 @@ import {
 } from "../active-transcript/index.js";
 import type { CliSessionControlRuntime, CliSessionControlRuntimeOptions } from "./contract.js";
 import { CliOperationObservations } from "./observation.js";
+// Local patch (child-session-attention): the state of the roots by session and the word to
+// the creator of a session.
+import { CliRootTracker } from "./root-tracker.js";
+import { createParentNotifier, type ParentNotificationTarget } from "./parent-notify.js";
 
 export type {
   CliRootAppRequest,
@@ -65,8 +70,21 @@ type Root = {
   prepared: boolean;
   failure?: string;
   preparation?: Promise<void>;
+  // Local patch (child-session-attention): the session whose turn created this root with
+  // CreateSession. In memory only: the root outlives no process, see the patch for the store.
+  createdBy?: string;
 };
 type RequestReceipt = { fingerprint: string; result: Promise<unknown> };
+
+// The queue of a runtime that takes the notifications of finished background work. The method
+// is not on the public class of the runtime, so it is reached by its name and used only when
+// it is there.
+type NotificationQueue = {
+  enqueueBackgroundTaskNotification?(notification: {
+    text: string;
+    traceContext: TraceContext;
+  }): void;
+};
 
 function scopeKey(scope: CliScope): string {
   return scope.workspaceIdentity?.trim() || resolve(scope.workspacePath);
@@ -112,9 +130,58 @@ export function createCliSessionControlRuntime(
   // 这是创建/请求 owner 的回执，不是第二份 accepted input queue；执行队列仍只归 Core。
   const receipts = new Map<string, RequestReceipt>();
   const observations = new CliOperationObservations(epoch);
+  // Local patch (child-session-attention): what every root of the process waits for, and the
+  // main root - the session the window shows - whose mode a new root starts in.
+  const tracker = new CliRootTracker();
+  let mainRoot: Root | undefined;
   const pendingMutations = new Set<Promise<unknown>>();
   let closing = false;
   let closePromise: Promise<void> | undefined;
+
+  // The mode a new root starts in: the mode of the main session of this process; the caller's
+  // when there is no main root (headless); build when neither is known.
+  function inheritedMode(caller: Root | undefined): CollaborationMode {
+    return mainRoot?.app.getMode() ?? caller?.app.getMode() ?? "build";
+  }
+  // A root of this process that is sent work takes the mode of the main session again, so a
+  // root made before the patch, or after the user switched the mode, does not keep asking. The
+  // execution state is set directly: setMode on anything but a session-scoped rule would write
+  // the project default, which belongs to the user alone.
+  async function alignRootMode(ctx: CliTrustedContext, root: Root): Promise<void> {
+    if (!root.owned || root.failure) return;
+    const mode = inheritedMode(root);
+    if (root.app.getMode() === mode) return;
+    await root.app.runtime.setExecutionState(
+      { mode },
+      createRootTraceContext({
+        traceId: root.app.traceId as TraceId,
+        sessionId: root.app.sessionId,
+      }),
+    );
+  }
+  function notificationTarget(root: Root | undefined): ParentNotificationTarget | undefined {
+    if (!root || root.failure) return undefined;
+    const runtime = root.app.runtime as unknown as NotificationQueue;
+    const enqueue = runtime.enqueueBackgroundTaskNotification;
+    if (typeof enqueue !== "function") return undefined;
+    return {
+      sessionId: root.app.sessionId,
+      enqueueNotification: (text) =>
+        enqueue.call(runtime, {
+          text,
+          traceContext: createRootTraceContext({
+            traceId: root.app.traceId as TraceId,
+            sessionId: root.app.sessionId,
+          }),
+        }),
+    };
+  }
+  const notifier = createParentNotifier({
+    creatorOf: (sessionId) => roots.get(sessionId)?.createdBy,
+    creator: (sessionId) => notificationTarget(roots.get(sessionId)),
+    isWaitedOn: (sessionId) => observations.isObserved(sessionId),
+  });
+  tracker.subscribe(notifier.onTrackedEvent);
 
   function assertOpen(): void {
     if (closing)
@@ -245,9 +312,14 @@ export function createCliSessionControlRuntime(
       signal: new AbortController(),
       completions: new Set(),
       unsubscribe: app.runtime.subscribeEvents({
-        onSessionEvent: (event) => observations.onEvent(event),
+        // Local patch (child-session-attention): the state by session follows the same events.
+        onSessionEvent: (event) => {
+          observations.onEvent(event);
+          tracker.onEvent(event);
+        },
       }),
     };
+    tracker.track(app.sessionId, app.runtime.hasActiveOrQueuedTurnWork());
     roots.set(app.sessionId, root);
     return root;
   }
@@ -299,12 +371,16 @@ export function createCliSessionControlRuntime(
     if (stored?.time.deleted)
       throw new SessionControlError("unavailable", "Session has been deleted");
     const executionId = root.app.runtime.getActiveForegroundExecutionId();
+    // Local patch (child-session-attention): the state and the attention are read off the
+    // session, not off the operations that were sent to it; attention tells a question from
+    // an approval.
+    const tracked = tracker.get(root.app.sessionId);
     return {
       session: ref(root.app.sessionId),
       title: stored?.title ?? "New session",
       status:
-        observations.statusForSession(root.app.sessionId) ??
-        (root.app.runtime.hasActiveOrQueuedTurnWork() ? "running" : "idle"),
+        tracked?.status ?? (root.app.runtime.hasActiveOrQueuedTurnWork() ? "running" : "idle"),
+      ...(tracked?.attention ? { attention: tracked.attention } : {}),
       availableActions: root.failure ? ["readSession"] : root.verified ? [...ROOT_ACTIONS] : [],
       ...(stored ? { updatedAt: new Date(stored.time.updated).toISOString() } : {}),
       ...(executionId ? { executionId } : {}),
@@ -524,15 +600,23 @@ export function createCliSessionControlRuntime(
                 resume: false,
                 ...(input.model ? { model: input.model } : {}),
                 traceContext: trace(ctx, sessionId),
+                // Local patch (child-session-attention): the new root starts in the mode of the
+                // main session instead of a fixed build.
+                mode: inheritedMode(roots.get(ctx.rootSession.sessionId)),
               });
               if (app.sessionId !== sessionId) {
                 await app.close?.();
                 throw new SessionControlError("conflict", "Factory returned a different session");
               }
               const root = attach(app, true);
+              // Local patch (child-session-attention): the creator is remembered, in memory, so
+              // that it is told when the session waits or its turn ends.
+              root.createdBy = ctx.rootSession.sessionId;
               assertOpen();
-              // 新根采用独立安全模式；不从 actor 继承 yolo 或审批。
-              await app.setMode("build");
+              // Local patch (child-session-attention): the new root keeps the start mode the
+              // factory gave it. setMode is not called here any more: on a session without rules
+              // of its own it counts as a change of the project default and wrote "build" there,
+              // so the next session of the project started in build however the user set it up.
               await app.runtime.ensureSessionPersistedForExternalActivity(input.prompt, {
                 traceContext: trace(ctx, sessionId),
               });
@@ -569,7 +653,13 @@ export function createCliSessionControlRuntime(
         validate(ctx, grant);
         return remember(ctx, "sendToSession", input, async () => {
           validate(ctx, grant);
-          return submit(ctx, writable(input.session), input.prompt, input.requestId, grant);
+          const root = writable(input.session);
+          // Local patch (child-session-attention): a root that is sent work takes the mode of the
+          // main session; a root made before the patch, or before the user switched the mode,
+          // would keep asking otherwise.
+          await alignRootMode(ctx, root);
+          validate(ctx, grant);
+          return submit(ctx, root, input.prompt, input.requestId, grant);
         });
       },
       async interruptSession(ctx, input, grant) {
@@ -691,6 +781,9 @@ export function createCliSessionControlRuntime(
                 cwd: workspace.workspacePath,
                 resume: true,
                 traceContext: trace(ctx, childId),
+                // Local patch (child-session-attention): the fork starts in the mode of the main
+                // session too; the history it copies carries no rules, see the checks above.
+                mode: inheritedMode(source),
               });
               if (app.sessionId !== childId) {
                 await app.close?.();
@@ -700,10 +793,12 @@ export function createCliSessionControlRuntime(
                 );
               }
               const root = attach(app, true);
+              // Local patch (child-session-attention): the creator of the fork is remembered.
+              root.createdBy = ctx.rootSession.sessionId;
               assertOpen();
               await app.resume({ traceContext: trace(ctx, childId) });
-              // 历史模型属于 fork 点；权限模式不沿 actor/fork 的旧 yolo 扩散。
-              await app.setMode("build");
+              // Local patch (child-session-attention): the start mode came from the factory; the
+              // setMode that fixed the fork to build wrote the project default, see createSession.
               root.prepared = true;
               return {
                 requestId: input.requestId,
@@ -751,6 +846,8 @@ export function createCliSessionControlRuntime(
     root.app.runtime.beginShutdown();
     root.signal.abort(new Error(CLOSE_REASON));
     root.app.runtime.stopActiveForegroundExecution({ reason: CLOSE_REASON });
+    // Local patch (child-session-attention): its state leaves with the root.
+    tracker.forget(root.app.sessionId);
     // 一个清理步骤失败不能跳过 App 资源释放；所有失败由 close 汇总报告。
     const results = await Promise.allSettled([
       root.app.clearQueueItems(),
@@ -768,6 +865,9 @@ export function createCliSessionControlRuntime(
     attachRoot(app, provenance) {
       assertOpen();
       const root = attach(app, false, provenance === "new-independent-root");
+      // Local patch (child-session-attention): the session the window shows is the main one; a
+      // root created from here starts in its mode.
+      mainRoot = root;
       // 新建主根首次活动由它自己的 App/TUI 驱动；一旦已有执行，后续用原 FIFO。
       root.prepared = app.runtime.hasActiveOrQueuedTurnWork();
     },

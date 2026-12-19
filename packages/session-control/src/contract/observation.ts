@@ -43,6 +43,13 @@ export const operationStatusSchema = z.enum([
   "needs_attention",
 ]);
 export type OperationStatus = z.infer<typeof operationStatusSchema>;
+/** What a session waits for: the approval of a tool call, or the answer to a question. */
+export const attentionSchema = z.strictObject({
+  kind: z.enum(["approval", "question"]),
+  message: z.string().optional(),
+  url: z.string().url().optional(),
+});
+export type SessionAttention = z.infer<typeof attentionSchema>;
 export const operationSnapshotSchema = z.strictObject({
   operation: operationRefSchema,
   epoch: identifierSchema,
@@ -50,13 +57,7 @@ export const operationSnapshotSchema = z.strictObject({
   status: operationStatusSchema,
   executionId: identifierSchema.optional(),
   reason: z.string().optional(),
-  attention: z
-    .strictObject({
-      kind: z.enum(["approval", "question"]),
-      message: z.string().optional(),
-      url: z.string().url().optional(),
-    })
-    .optional(),
+  attention: attentionSchema.optional(),
 });
 export type OperationSnapshot<R extends SessionRef = SessionRef> = Omit<
   z.infer<typeof operationSnapshotSchema>,

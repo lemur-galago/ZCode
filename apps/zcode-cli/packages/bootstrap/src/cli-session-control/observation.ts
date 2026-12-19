@@ -13,6 +13,11 @@ import type {
   OperationStatus,
   OperationUpdate,
 } from "@zcode/session-control/contracts";
+// Local patch (child-session-attention): the kind of a waiting request is read off the event.
+import {
+  attentionFromEvent,
+  type SessionAttention,
+} from "./attention.js";
 
 const MAX_FEED_BUFFER = 64;
 const MAX_FEEDS_PER_INPUT = 100;
@@ -42,7 +47,7 @@ export interface ObservedInput {
 export class CliOperationObservations {
   private readonly inputs = new Map<string, ObservedInput>();
   private readonly byTurn = new Map<string, ObservedInput>();
-  private readonly attention = new Set<string>();
+  private readonly attention = new Map<string, SessionAttention>();
   constructor(private readonly epoch: string) {}
 
   register(operation: CliOperationRef): ObservedInput {
@@ -79,7 +84,10 @@ export class CliOperationObservations {
     for (const listener of input.listeners)
       listener({ type: "snapshot", snapshot: input.snapshot });
     if (status === "needs_attention")
-      this.attention.add(input.snapshot.operation.session.sessionId);
+      this.attention.set(
+        input.snapshot.operation.session.sessionId,
+        input.snapshot.attention ?? { kind: "approval" },
+      );
     else this.attention.delete(input.snapshot.operation.session.sessionId);
     if (TERMINAL.has(status)) {
       input.settle();
@@ -123,24 +131,40 @@ export class CliOperationObservations {
       event.type === SessionEventType.PermissionRequested ||
       event.type === SessionEventType.WorkspaceHookReviewRequested
     ) {
-      this.update(input, "needs_attention", { attention: { kind: "approval" } });
-    } else if (
-      event.type === SessionEventType.ToolCallStarted &&
-      payload.toolName === "AskUserQuestion"
-    ) {
-      this.update(input, "needs_attention", { attention: { kind: "question" } });
+      // Local patch (child-session-attention): a question waits here too, with its own kind.
+      this.update(input, "needs_attention", {
+        attention: attentionFromEvent(event) ?? { kind: "approval" },
+      });
     } else if (
       event.type === SessionEventType.PermissionResolved ||
       event.type === SessionEventType.PermissionDenied ||
       event.type === SessionEventType.WorkspaceHookReviewSettled ||
       event.type === SessionEventType.ToolCallResult
     ) {
+      // The tool call of an answered question starts after the answer and raises nothing.
       if (input.snapshot.status === "needs_attention") this.update(input, "running");
     }
   }
 
   statusForSession(sessionId: string): "needs_attention" | undefined {
     return this.attention.has(sessionId) ? "needs_attention" : undefined;
+  }
+
+  /** What the session waits for, while it waits; undefined when it waits for nothing. */
+  attentionForSession(sessionId: string): SessionAttention | undefined {
+    return this.attention.get(sessionId);
+  }
+
+  /** Whether an open feed watches the session now: its creator is in WaitSessions. */
+  isObserved(sessionId: string): boolean {
+    for (const input of this.inputs.values())
+      if (
+        input.snapshot.operation.session.sessionId === sessionId &&
+        input.listeners.size > 0 &&
+        !TERMINAL.has(input.snapshot.status)
+      )
+        return true;
+    return false;
   }
 
   open(operation: CliOperationRef, signal: AbortSignal): OperationFeed<CliSessionRef> {

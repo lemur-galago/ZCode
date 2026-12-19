@@ -52,7 +52,9 @@ function needsRequestId(schema: Shape): boolean {
 const sharedInstructions = [
   "Target an existing session by its sessionId. When you do not know the id, find it with ListSessions by title substring; never infer identity from a title or a path.",
   "Create or send work only when authorized by the user or an existing delegation. Keep the target session's permissions; this tool never approves its later permission requests.",
-  "Accepted or queued means admitted, not completed. Wait for the returned operation, and surface needs_attention to the user.",
+  // Local patch (child-session-attention): a session reports to its creator on its own, and a
+  // waiting session says whether it waits for an answer or for an approval.
+  "Accepted or queued means admitted, not completed. A session you created reports to you on its own: you are told when it waits for the user and when its turn ends, so end your turn after sending work instead of polling. attention.kind tells a question from an approval and attention.message is its text; surface needs_attention to the user. WaitSessions is for watching one operation, ReadSession reads what a session produced.",
 ] as const;
 /**
  * 重试指令只给真正收 `retryOf` 的写工具（规格 0.14）。

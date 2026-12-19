@@ -2,7 +2,13 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createSessionId, type PermissionBrokerRequest, type SessionId } from "@zcode/contracts";
+import {
+  createSessionId,
+  type PermissionBrokerRequest,
+  type PermissionBrokerRequestOptions,
+  type PermissionBrokerResult,
+  type SessionId,
+} from "@zcode/contracts";
 import { createSqliteSessionStore } from "@zcode/adapters/storage";
 import { createRegistryBackedTestApp } from "../helpers/registry-backed-test-app.js";
 
@@ -178,7 +184,9 @@ describe("standalone session tools bootstrap", () => {
     },
   );
 
-  it("creates a real independent root in build mode from a yolo actor and interrupts it on owner close", async () => {
+  // Local patch (child-session-attention): the root is created in the mode of the actor, no
+  // longer in a fixed build; the interruption on the close of the owner is what it tests.
+  it("creates a real independent root in the mode of the actor and interrupts it on owner close", async () => {
     const cwd = await mkdtemp(join(tmpdir(), "zcode-control-root-life-"));
     const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
     cleanups.push(async () => {
@@ -258,13 +266,40 @@ describe("standalone session tools bootstrap", () => {
     expect(assistantMessages.length).toBeGreaterThan(0);
     expect(
       assistantMessages.every(
-        (message) => message.info.role === "assistant" && message.info.mode === "build",
+        (message) => message.info.role === "assistant" && message.info.mode === "yolo",
       ),
     ).toBe(true);
   });
 
   // 回归（会话工具设计 0.5）：后台根原先不接启动方的 broker，需要审批的工具被 Core 的拒绝 broker
   // 直接拒绝。现在询问进入同一个 broker，带后台会话自己的 sessionId；发起者的 yolo 不传给后台根。
+  // Local patch (child-session-attention): the root takes the mode of the main session now, so
+  // the main session of these tests runs in build to get an approval from the root. Its own
+  // CreateSession asks too then; the broker lets that one through at once.
+  type Decide = (
+    request: PermissionBrokerRequest,
+    options?: PermissionBrokerRequestOptions,
+  ) => Promise<PermissionBrokerResult>;
+  const launcherBroker =
+    (decide: Decide): Decide =>
+    async (request, options) =>
+      request.toolName === "CreateSession"
+        ? { decision: "allow", reason: "the test lets the main session create the root", resolvedAt: new Date() }
+        : decide(request, options);
+  // Local patch (child-session-attention): the creator of a session is woken by a notification
+  // that carries the title of the session, and the title is its first prompt. A model that tells
+  // the sessions apart by a marker anywhere in the request would take the woken creator for its
+  // child. The first prompt tells them apart: the reminders, and the notification, are not it.
+  const isBackground = (
+    request: { messages: { role: string; content: unknown }[] },
+    marker: string,
+  ): boolean => {
+    const prompt = request.messages.find(
+      (message) =>
+        message.role === "user" && !JSON.stringify(message.content).includes("<system-reminder>"),
+    );
+    return JSON.stringify(prompt?.content).includes(marker);
+  };
   it.each(["allow", "deny"] as const)(
     "routes a background root approval to the launcher broker (%s)",
     async (decision) => {
@@ -287,21 +322,17 @@ describe("standalone session tools bootstrap", () => {
         skipUserConfig: true,
         env: { ZCODE_STORAGE_DIR: cwd },
         configuredDefaultModelSelection: { providerId: "zai", modelId: "glm-4.6" },
-        runtimeConfig: { workingDirectory: cwd, mode: "yolo" },
+        runtimeConfig: { workingDirectory: cwd, mode: "build" },
         permissionBroker: {
-          requestPermission: async (request) => {
+          requestPermission: launcherBroker(async (request) => {
             asked.push(request);
             return { decision, reason: `${decision} by launcher test`, resolvedAt: new Date() };
-          },
+          }),
         },
         modelExecutor: {
           generateText: async (request) => {
             // 只按用户输入区分会话：发起者的 CreateSession 参数里也带标记，不能按整份请求匹配。
-            const background = request.messages.some(
-              (message) =>
-                message.role === "user" &&
-                JSON.stringify(message.content).includes("E2E_BACKGROUND_WRITE"),
-            );
+            const background = isBackground(request, "E2E_BACKGROUND_WRITE");
             if (background) {
               if (backgroundCalls++ === 0)
                 return {
@@ -350,7 +381,8 @@ describe("standalone session tools bootstrap", () => {
       cleanups.push(async () => {
         await root.close?.();
       });
-      // 发起者是 yolo，自己的 CreateSession 不询问；询问只来自后台根。
+      // The main session runs in build, so its own CreateSession asks too; the launcher broker
+      // lets that one through at once, and the questions that reach the test come from the root.
       await root.submitPrompt("Create a background writer");
       const toolResult = await backgroundDone.promise;
       expect(asked).toHaveLength(1);
@@ -404,24 +436,20 @@ describe("standalone session tools bootstrap", () => {
       skipUserConfig: true,
       env: { ZCODE_STORAGE_DIR: cwd },
       configuredDefaultModelSelection: { providerId: "zai", modelId: "glm-4.6" },
-      runtimeConfig: { workingDirectory: cwd, mode: "yolo" },
+      runtimeConfig: { workingDirectory: cwd, mode: "build" },
       permissionBroker: {
-        requestPermission: async (request) => {
+        requestPermission: launcherBroker(async (request) => {
           asked.resolve(request);
           return {
             decision: await answer.promise,
             reason: "user answered",
             resolvedAt: new Date(),
           };
-        },
+        }),
       },
       modelExecutor: {
         generateText: async (request) => {
-          const background = request.messages.some(
-            (message) =>
-              message.role === "user" &&
-              JSON.stringify(message.content).includes("E2E_ATTENTION_WRITE"),
-          );
+          const background = isBackground(request, "E2E_ATTENTION_WRITE");
           if (background) {
             if (backgroundCalls++ === 0)
               return {
@@ -528,28 +556,26 @@ describe("standalone session tools bootstrap", () => {
       skipUserConfig: true,
       env: { ZCODE_STORAGE_DIR: cwd },
       configuredDefaultModelSelection: { providerId: "zai", modelId: "glm-4.6" },
-      runtimeConfig: { workingDirectory: cwd, mode: "yolo" },
+      runtimeConfig: { workingDirectory: cwd, mode: "build" },
       permissionBroker: {
-        requestPermission: (request, options) =>
-          new Promise((_resolve, reject) => {
-            options?.signal?.addEventListener(
-              "abort",
-              () => {
-                cancelled = true;
-                reject(new Error("Permission request cancelled"));
-              },
-              { once: true },
-            );
-            asked.resolve(request);
-          }),
+        requestPermission: launcherBroker(
+          (request, options) =>
+            new Promise((_resolve, reject) => {
+              options?.signal?.addEventListener(
+                "abort",
+                () => {
+                  cancelled = true;
+                  reject(new Error("Permission request cancelled"));
+                },
+                { once: true },
+              );
+              asked.resolve(request);
+            }),
+        ),
       },
       modelExecutor: {
         generateText: async (request) => {
-          const background = request.messages.some(
-            (message) =>
-              message.role === "user" &&
-              JSON.stringify(message.content).includes("E2E_CANCEL_WRITE"),
-          );
+          const background = isBackground(request, "E2E_CANCEL_WRITE");
           if (background)
             return {
               text: "",

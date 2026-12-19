@@ -1,7 +1,17 @@
 import React from "react";
 import type { QuestionPromptState } from "./app-model.js";
 import { palette } from "./app-model.js";
-import { wordWrappedLineCount } from "./app-terminal-width.js";
+import { truncateDisplay, wordWrappedLineCount } from "./app-terminal-width.js";
+// Local patch (approval-window): the question and its options are a window that keeps the
+// selected option in it; the hint stays under it.
+import {
+  fitBodyWindow,
+  queueLabel,
+  windowOutsideLabel,
+  type WindowPiece,
+  type WindowRow,
+} from "./app-approval-window.js";
+import { optionRowKey, selectedOptionRowKey } from "./app-question-state.js";
 
 const h = React.createElement as (
   type: React.ElementType | string,
@@ -15,29 +25,31 @@ const h = React.createElement as (
 // the tool allows, made Yoga squeeze the rows onto the same lines, and the
 // later text covered the earlier.
 
-// Border and padding, top and bottom. The panel is this tall plus its rows.
-const QUESTION_PANEL_CHROME_ROWS = 4;
 const QUESTION_FALLBACK_CONTENT_WIDTH = 80;
 const QUESTION_MIN_CONTENT_WIDTH = 8;
 
-type QuestionRow = {
-  fg: string;
-  height: number;
-  key: string;
-  text: string;
-};
+type QuestionRow = WindowPiece;
 
 /**
  * Every row keeps the height of its wrapped lines (`flexShrink: 0`): in a
  * terminal shorter than the panel its lower rows are cut off by the screen
  * edge instead of landing on each other.
+ * Local patch (approval-window): with a cap on its rows the panel keeps to it:
+ * the body is a window, the selected option stays in it, and the hint is cut
+ * off no more.
  */
 export function QuestionPanel({
   state,
   contentWidth,
+  maxRows,
+  queueLength,
 }: {
   state: QuestionPromptState;
   contentWidth?: number;
+  /** The rows the panel may take; undefined leaves it as tall as its rows. */
+  maxRows?: number;
+  /** The requests waiting in the queue; the first of them is the one shown. */
+  queueLength?: number;
 }): React.ReactElement {
   const rowWidth = normalizeQuestionContentWidth(contentWidth);
   const row = (key: string, text: string, fg: string): QuestionRow => ({
@@ -47,108 +59,129 @@ export function QuestionPanel({
     text,
   });
 
+  const question = state.reviewing ? undefined : state.input.questions[state.currentQuestionIndex];
+  let name: string | undefined;
+  let body: WindowRow[];
+  let hint: QuestionRow | undefined;
+  let keep: string | undefined;
+  let tail = false;
+
   if (state.reviewing) {
-    return questionPanel(
-      "Review answers",
-      ...state.input.questions.map((question) =>
-        row(
-          `answer-${question.question}`,
-          `${question.header}: ${state.answers[question.question] ?? "(not answered)"}`,
-          palette.text,
-        ),
-      ),
-      row("hint", "Enter submits, Tab edits, Esc declines", palette.muted),
-    );
-  }
-
-  const question = state.input.questions[state.currentQuestionIndex];
-  if (!question) {
-    return questionPanel(undefined);
-  }
-
-  const title = `Question ${state.currentQuestionIndex + 1}/${state.input.questions.length}: ${question.header}`;
-
-  if (state.editingOther) {
-    return questionPanel(
-      title,
-      row("question", question.question, palette.text),
-      row("other", `Other: ${state.otherBuffer}`, palette.accent),
-      row("hint", "Type custom answer. Enter accepts, Esc cancels.", palette.muted),
-    );
-  }
-
-  const otherIndex = question.options.length;
-  const otherValue = state.otherText[question.question];
-  const selectedLabels = new Set(state.multiSelections[question.question] ?? []);
-  const rows = [
-    ...question.options.map((option, index) => ({
-      description: option.description,
-      label: option.label,
-      selected: question.multiSelect
-        ? selectedLabels.has(option.label)
-        : state.selectedOptionIndex === index,
-    })),
-    {
-      description: otherValue ?? "Type a custom answer",
-      label: "Other",
-      selected: question.multiSelect
-        ? Boolean(otherValue && selectedLabels.has("Other"))
-        : state.selectedOptionIndex === otherIndex,
-    },
-  ];
-
-  return questionPanel(
-    title,
-    row("question", question.question, palette.text),
-    ...rows.map((option, index) =>
+    name = "Review answers";
+    body = state.input.questions.map((item) =>
       row(
-        `option-${option.label}`,
-        `${state.selectedOptionIndex === index ? ">" : " "} ${
-          question.multiSelect ? (option.selected ? "[x]" : "[ ]") : option.selected ? "(*)" : "( )"
-        } ${option.label} - ${option.description}`,
-        state.selectedOptionIndex === index ? palette.accent : palette.text,
+        `answer-${item.question}`,
+        `${item.header}: ${state.answers[item.question] ?? "(not answered)"}`,
+        palette.text,
       ),
-    ),
-    row(
-      "hint",
-      question.multiSelect
-        ? "Space toggles, Enter reviews, s skips, o edits Other, Esc declines"
-        : "Enter answers, s skips, o edits Other, Esc declines",
-      palette.muted,
-    ),
-  );
-}
+    );
+    hint = row("hint", "Enter submits, Tab edits, Esc declines", palette.muted);
+  } else if (!question) {
+    body = [];
+  } else {
+    name = `Question ${state.currentQuestionIndex + 1}/${state.input.questions.length}: ${question.header}`;
+    if (state.editingOther) {
+      // The window shows the end of the answer, where the cursor is.
+      body = [
+        row("question", question.question, palette.text),
+        row("other", `Other: ${state.otherBuffer}`, palette.accent),
+      ];
+      hint = row("hint", "Type custom answer. Enter accepts, Esc cancels.", palette.muted);
+      tail = true;
+    } else {
+      const otherValue = state.otherText[question.question];
+      const selectedLabels = new Set(state.multiSelections[question.question] ?? []);
+      const options = [
+        ...question.options.map((option, index) => ({
+          description: option.description,
+          label: option.label,
+          selected: question.multiSelect
+            ? selectedLabels.has(option.label)
+            : state.selectedOptionIndex === index,
+        })),
+        {
+          description: otherValue ?? "Type a custom answer",
+          label: "Other",
+          selected: question.multiSelect
+            ? Boolean(otherValue && selectedLabels.has("Other"))
+            : state.selectedOptionIndex === question.options.length,
+        },
+      ];
+      body = [
+        row("question", question.question, palette.text),
+        ...options.map((option, index) =>
+          row(
+            optionRowKey(option.label),
+            `${state.selectedOptionIndex === index ? ">" : " "} ${
+              question.multiSelect
+                ? option.selected
+                  ? "[x]"
+                  : "[ ]"
+                : option.selected
+                  ? "(*)"
+                  : "( )"
+            } ${option.label} - ${option.description}`,
+            state.selectedOptionIndex === index ? palette.accent : palette.text,
+          ),
+        ),
+      ];
+      hint = row(
+        "hint",
+        question.multiSelect
+          ? "Space toggles, Enter reviews, s skips, o edits Other, Esc declines"
+          : "Enter answers, s skips, o edits Other, Esc declines",
+        palette.muted,
+      );
+      keep = selectedOptionRowKey(state);
+    }
+  }
 
-function questionPanel(title: string | undefined, ...rows: QuestionRow[]): React.ReactElement {
+  const fitted = fitBodyWindow({
+    body,
+    contentWidth: rowWidth,
+    maxRows,
+    offset: state.bodyScroll,
+    pinned: hint ? [hint] : [],
+    ...(keep ? { keep } : {}),
+    tail,
+  });
+  // The window of the body is left on the state for the keys.
+  if (fitted.window) state.window = fitted.window;
+  else delete state.window;
+  const outside = fitted.window
+    ? row("outside", truncateDisplay(windowOutsideLabel(fitted.window), rowWidth), palette.muted)
+    : undefined;
+
   return h(
     "box",
     {
-      title,
+      title: name === undefined ? undefined : `${name}${queueLabel(queueLength)}`,
       style: {
         backgroundColor: palette.panel,
         border: true,
         borderColor: palette.warning,
         flexDirection: "column",
-        height: QUESTION_PANEL_CHROME_ROWS + rows.reduce((sum, row) => sum + row.height, 0),
+        height: fitted.height,
         marginBottom: 1,
         padding: 1,
       },
     },
-    ...rows.map((row) =>
-      h(
-        "text",
-        {
-          key: row.key,
-          style: {
-            fg: row.fg,
-            flexShrink: 0,
-            height: row.height,
-            width: "100%",
-            wrapMode: "word",
+    ...[...fitted.pieces, ...(outside ? [outside] : []), ...(hint ? [hint] : [])].map(
+      (item) =>
+        h(
+          "text",
+          {
+            key: item.key,
+            style: {
+              fg: item.fg,
+              flexShrink: 0,
+              height: item.height,
+              width: "100%",
+              wrapMode: "word",
+            },
           },
-        },
-        row.text,
-      ),
+          item.text,
+        ),
     ),
   );
 }

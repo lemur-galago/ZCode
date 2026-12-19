@@ -1,4 +1,9 @@
-import type { SessionId, SessionStorePort, TraceContext } from "@zcode/contracts";
+import type {
+  CollaborationMode,
+  SessionId,
+  SessionStorePort,
+  TraceContext,
+} from "@zcode/contracts";
 import type { CliScope, CliSessionControl } from "@zcode/session-control/contracts";
 import type { ZCodeApp } from "../app/types.js";
 
@@ -10,6 +15,10 @@ export interface CliRootAppRequest {
   /** 只对本 manager 刚通过 stable fork 创建的全新 session 使用。 */
   resume: boolean;
   traceContext?: TraceContext;
+  // Local patch (child-session-attention): the mode the new root starts in - the mode of the
+  // main session of this process, the caller's when there is none, and "build" when unset.
+  // It is a start mode only: no approval, no rule and no project default is taken from anyone.
+  mode?: CollaborationMode;
 }
 
 export interface CliSessionControlRuntimeOptions {
@@ -18,6 +27,8 @@ export interface CliSessionControlRuntimeOptions {
   sessionStore: SessionStorePort;
   /** 到达上限后拒绝新请求，不淘汰幂等回执后重放；默认 4096 requests / 128 roots。 */
   limits?: { requests?: number; roots?: number };
+  // Local patch (child-session-attention): of the main session the factory takes the start
+  // mode of the new root alone (request.mode) - not its approvals, rules or options.
   /** 使用独立 CLI 配置创建 root app。不得展开 actor options 或继承其 yolo/批准。 */
   createRootApp(input: CliRootAppRequest): Promise<ZCodeApp>;
 }

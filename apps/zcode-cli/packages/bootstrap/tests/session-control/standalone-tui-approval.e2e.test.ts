@@ -1,6 +1,9 @@
 // SCT08（会话工具设计 0.5）：真实 `zcode tui` 进程在伪终端中运行，键盘回答后台会话的审批。
 // 发起者（yolo）用 CreateSession 建后台根；后台根的 Write 在发起者回合结束后才询问。
 // 只断言用户可见的终端画面、真实工具结果、磁盘文件和重开后的 SQLite，不替换 TUI、broker 或 runtime。
+// Local patch (child-session-attention): the main session runs in build and the project allows its
+// CreateSession. A root takes the mode of the main session now, so a yolo main session would give
+// a yolo root that asks nothing; the headless case below runs both.
 import assert from "node:assert/strict";
 import { spawn as spawnProcess } from "node:child_process";
 import { once } from "node:events";
@@ -13,6 +16,7 @@ import { it } from "vitest";
 import { z } from "zod";
 import { createSqliteSessionStore } from "@zcode/adapters/storage";
 import type { SessionId } from "@zcode/contracts";
+import { projectIdFromDirectory } from "../../src/app/paths.js";
 
 const providerModule = new URL(
   "../../../../e2e/compact-microcompact/scripted-provider.mjs",
@@ -114,12 +118,14 @@ it("answers a background session approval from the real TUI keyboard (SCT08)", a
         const request = requestSchema.parse(body);
         // 标题等辅助请求不带工具，也只访问本地 provider。
         if (!request.tools?.length) return response(request, "SCT08 title");
-        const userText = request.messages
-          .filter((message) => message.role === "user")
-          .map((message) => JSON.stringify(message.content))
-          .join("\n");
+        // The creator is woken with a notification when its root waits or its turn ends. A model
+        // that has nothing to send answers in text. The notification carries the title of the
+        // root, which is the marker of the root, so the sessions are told apart by their last
+        // prompt, which is neither a reminder nor a notification.
+        if (notification(request)) return response(request, "SCT08 notification noted");
+        const prompt = lastPrompt(request);
         for (const kind of KINDS) {
-          if (!userText.includes(BACKGROUND[kind])) continue;
+          if (!prompt.includes(BACKGROUND[kind])) continue;
           const result = toolResult(request, `sct08-write-${kind}`);
           if (result === undefined) {
             await actorTurnEnded[kind].promise;
@@ -132,9 +138,10 @@ it("answers a background session approval from the real TUI keyboard (SCT08)", a
           backgroundResult[kind].resolve(result);
           return response(request, `${BACKGROUND[kind]}_DONE`);
         }
-        // 第二轮的历史里也有第一轮的回执，所以先判断 deny。
-        for (const kind of ["deny", "allow"] as const) {
-          if (!userText.includes(ACTOR_MARKER[kind])) continue;
+        // The prompt of the turn tells the two turns of the creator apart; the history of the
+        // second one has the receipt of the first.
+        for (const kind of KINDS) {
+          if (!prompt.includes(ACTOR_MARKER[kind])) continue;
           const result = toolResult(request, `sct08-create-${kind}`);
           if (result === undefined)
             return response(
@@ -150,7 +157,7 @@ it("answers a background session approval from the real TUI keyboard (SCT08)", a
           ).session.sessionId;
           return response(request, `${ACTOR_MARKER[kind]}_DONE`);
         }
-        throw new Error(`unexpected provider request: ${userText.slice(0, 400)}`);
+        throw new Error(`unexpected provider request: ${prompt.slice(0, 400)}`);
       } catch (error) {
         providerError ??= error;
         return { status: 400, body: { error: { message: String(error) } } };
@@ -221,6 +228,7 @@ it("answers a background session approval from the real TUI keyboard (SCT08)", a
 
   try {
     await writeConfig(directory, provider.baseURL);
+    await allowCreateSessionInProject(database, workspace);
     pty = spawn(
       process.execPath,
       [
@@ -230,7 +238,7 @@ it("answers a background session approval from the real TUI keyboard (SCT08)", a
         cliEntry,
         "tui",
         "--mode",
-        "yolo",
+        "build",
         "--locale",
         "en-US",
         "--no-browser",
@@ -309,7 +317,7 @@ it("answers a background session approval from the real TUI keyboard (SCT08)", a
         const sessionId = created[kind] as SessionId;
         const info = await store.getSession(sessionId);
         assert.equal(info?.parentID, undefined);
-        // 发起者是 yolo，后台根仍是 build；共用的只是询问通道。
+        // The root has the mode of the main session: build here, yolo when the user chose yolo.
         assert.equal(info?.permission?.mode, "build");
         const write = (await store.messages({ sessionID: sessionId }))
           .flatMap((message) => message.parts)
@@ -362,7 +370,21 @@ it("answers a background session approval from the real TUI keyboard (SCT08)", a
 }, 120_000);
 
 // SCT08 的 headless 分支：没有交互面，后台根的询问立即得到拒绝结果，工具不执行，进程正常退出。
-it("denies a background session approval immediately in headless mode (SCT08)", async () => {
+// Local patch (child-session-attention): the root has the mode of the main session. In build the
+// question is denied at once, as before; in yolo the root asks nothing and the tool runs.
+const HEADLESS = [
+  {
+    mode: "build",
+    asks: true,
+    name: "denies a background session approval immediately in headless mode",
+  },
+  {
+    mode: "yolo",
+    asks: false,
+    name: "lets a root of a yolo main session write without asking in headless mode",
+  },
+] as const;
+it.each(HEADLESS)("$name (SCT08)", async ({ mode, asks }) => {
   const directory = await realpath(await mkdtemp(join(tmpdir(), "zcode-sct08-headless-")));
   const workspace = join(directory, "workspace");
   const database = join(directory, "sessions.sqlite");
@@ -371,6 +393,7 @@ it("denies a background session approval immediately in headless mode (SCT08)", 
     mkdir(join(directory, ".zcode", "cli"), { recursive: true }),
   ]);
   const file = join(workspace, "sct08-headless.txt");
+  const content = asks ? "must never be written" : "written in yolo";
   const backgroundResult = Promise.withResolvers<string>();
   let providerError: unknown;
   const provider = await startScriptedProvider({
@@ -379,6 +402,7 @@ it("denies a background session approval immediately in headless mode (SCT08)", 
       try {
         const request = requestSchema.parse(body);
         if (!request.tools?.length) return response(request, "SCT08 title");
+        if (notification(request)) return response(request, "SCT08 notification noted");
         const userText = request.messages
           .filter((message) => message.role === "user")
           .map((message) => JSON.stringify(message.content))
@@ -388,7 +412,7 @@ it("denies a background session approval immediately in headless mode (SCT08)", 
           if (result === undefined)
             return response(
               request,
-              { name: "Write", input: { file_path: file, content: "must never be written" } },
+              { name: "Write", input: { file_path: file, content } },
               "sct08-write-headless",
             );
           backgroundResult.resolve(result);
@@ -417,6 +441,7 @@ it("denies a background session approval immediately in headless mode (SCT08)", 
   let passed = false;
   try {
     await writeConfig(directory, provider.baseURL);
+    await allowCreateSessionInProject(database, workspace);
     const child = spawnProcess(
       process.execPath,
       [
@@ -427,7 +452,7 @@ it("denies a background session approval immediately in headless mode (SCT08)", 
         "-p",
         "E2E_SCT08_HEADLESS_ACTOR",
         "--mode",
-        "yolo",
+        mode,
         "--output-format",
         "stream-json",
       ],
@@ -465,11 +490,16 @@ it("denies a background session approval immediately in headless mode (SCT08)", 
     if (providerError) throw providerError;
     assert.deepEqual({ code, signal }, { code: 0, signal: null }, stderr);
     assert.match(stdout, /E2E_SCT08_HEADLESS_ACTOR_DONE/);
-    assert.match(
-      await backgroundResult.promise,
-      /ZCode requested permissions to write to .+, but you haven't granted it yet\./,
-    );
-    await assert.rejects(access(file), { code: "ENOENT" });
+    if (asks) {
+      assert.match(
+        await backgroundResult.promise,
+        /ZCode requested permissions to write to .+, but you haven't granted it yet\./,
+      );
+      await assert.rejects(access(file), { code: "ENOENT" });
+    } else {
+      assert.match(await backgroundResult.promise, /File created successfully/);
+      assert.equal(await readFile(file, "utf8"), content);
+    }
     passed = true;
   } finally {
     backgroundResult.resolve("");
@@ -488,6 +518,28 @@ function toolResult(request: Request, id: string): string | undefined {
   // 提醒以 "\n\n<system-reminder>" 追加在工具结果之后；只取工具自己的正文。
   const reminder = text.indexOf("\n\n<system-reminder>");
   return reminder < 0 ? text : text.slice(0, reminder);
+}
+
+// Local patch (child-session-attention): the turn that a notification about a root wakes ends with
+// that notification, and nothing before it waits for an answer. A notification that steers a
+// running turn follows a tool result, and the turn goes on with its step.
+function notification(request: Request): boolean {
+  const last = request.messages.at(-1);
+  return (
+    last?.role === "user" &&
+    JSON.stringify(last.content).includes("[SYSTEM NOTIFICATION - NOT USER INPUT]") &&
+    request.messages.at(-2)?.role !== "tool"
+  );
+}
+
+/** The last message of the user that is a prompt: not a reminder the runtime adds, not a notification. */
+function lastPrompt(request: Request): string {
+  const message = [...request.messages]
+    .reverse()
+    .find(
+      (item) => item.role === "user" && !JSON.stringify(item.content).includes("<system-reminder>"),
+    );
+  return JSON.stringify(message?.content ?? "");
 }
 
 function response(
@@ -532,6 +584,21 @@ function response(
       frame([], { usage }) +
       "data: [DONE]\n\n",
   };
+}
+
+// Local patch (child-session-attention): the main session runs in build, so its CreateSession asks
+// as any tool with side effects does. The user allowed it in this project before, which is what
+// "Always allow in this project" writes: a rule in the session store, by the project of the folder.
+async function allowCreateSessionInProject(database: string, workspace: string) {
+  const store = await createSqliteSessionStore({ dbPath: database });
+  try {
+    await store.saveProjectPermission({
+      projectID: projectIdFromDirectory(workspace),
+      permission: { version: 1, allow: [{ toolName: "CreateSession" }] },
+    });
+  } finally {
+    store.close();
+  }
 }
 
 async function writeConfig(directory: string, baseUrl: string) {

@@ -3,6 +3,8 @@ import { useTerminalDimensions } from "@mbears/opentui-react";
 import React from "react";
 import type { AccountQuotaUsage } from "./app-account-quota.js";
 import { ApprovalArea } from "./app-approval-panel.js";
+// Local patch (approval-window): the rows the panel of an approval may take.
+import { approvalPanelMaxRows } from "./app-approval-window.js";
 import {
   actionPanelContentWidthForTerminal,
   AppShell,
@@ -324,6 +326,10 @@ export function AppView(props: {
             contentWidth: actionPanelContentWidth,
             copy: props.copy,
             mainSessionId: props.options.getMainSessionId?.(),
+            // Local patch (approval-window): the panel leaves the terminal its padding and a
+            // transcript, and its title says where the request is in the queue.
+            maxRows: approvalPanelMaxRows(terminalHeight),
+            queueLength: props.approvalQueue.length,
           })
         : actionSelection
           ? h(SelectionPanel, {

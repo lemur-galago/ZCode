@@ -2,6 +2,8 @@ import type { ModelUsageSummary, TodoItem, TurnId } from "@zcode/contracts";
 import { getZCodeCopy } from "@zcode/i18n";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppView } from "./app-view.js";
+// Local patch (child-session-attention): the tab says when the session waits for the user.
+import { attentionCounts, attentionMarks, terminalTitleLabel } from "./app-terminal-title.js";
 import type { PromptInputEditor } from "./app-input-pane.js";
 import {
   selectionCopyStatus,
@@ -255,9 +257,13 @@ export function TuiApp({
     options.initialSessionTitle,
   );
   const setTerminalTitle = options.setTerminalTitle;
+  // Local patch (child-session-attention): the tab says when the session waits for the
+  // user. The marks are a string, so the title is written when they change and not at
+  // every frame.
+  const waiting = attentionMarks(attentionCounts(approvalQueue)) ?? "";
   useEffect(() => {
-    setTerminalTitle?.(sessionTitle);
-  }, [sessionTitle, setTerminalTitle]);
+    setTerminalTitle?.(waiting ? `${waiting} · ${terminalTitleLabel(sessionTitle)}` : sessionTitle);
+  }, [sessionTitle, setTerminalTitle, waiting]);
 
   const applyResult = useTuiApplyResult({
     fallback: { locale, loginRequired, mode, model },
