@@ -22,7 +22,6 @@ import {
   type BodyWindow,
 } from "../src/app-approval-window.js";
 import type { ApprovalPrompt } from "../src/app-model.js";
-import { QuestionPanel } from "../src/app-question-panel.js";
 import { createQuestionPromptState } from "../src/app-question-state.js";
 import { BUILTIN_TUI_THEMES, setActiveTuiThemeMode } from "../src/theme/index.js";
 
@@ -197,6 +196,36 @@ test("the wheel over the panel moves the window by three lines, and the panel be
     await screen.wheel(textX, column.y, "up");
     assert.equal(screen.offset(), 0);
     assert.deepEqual(screen.behind, ["down", "up"]);
+  } finally {
+    await screen.close();
+  }
+});
+
+// Local patch (question-panel-wheel): found in a window on the build of the scrollbar. The thumb
+// of a tall question was drawn, but a turn of the wheel over it moved nothing and the thumb did
+// not drag: the panel of an approval kept the two callbacks from the question it showed.
+test("the question gets the wheel and the thumb from the panel of the approval area, as the request does", async () => {
+  const onScrollBody = () => undefined;
+  const onTurnBody = () => undefined;
+  const shown = ApprovalPanel({
+    approval: questionPrompt(),
+    contentWidth: WIDTH,
+    maxRows: approvalPanelMaxRows(HEIGHT),
+    onScrollBody,
+    onTurnBody,
+  }) as React.ReactElement<{ onScrollBody?: unknown; onTurnBody?: unknown }>;
+  assert.equal(shown.props.onScrollBody, onScrollBody);
+  assert.equal(shown.props.onTurnBody, onTurnBody);
+
+  // And through the drawing: one turn over the text, one drag of the thumb.
+  const screen = await showPanel(questionPrompt());
+  try {
+    const { column, panel } = screen.parts();
+    await screen.wheel(panel.x + 10, column.y + 2, "down");
+    assert.equal(screen.offset(), WHEEL_LINES);
+    const x = screen.parts().column.x;
+    await screen.drag(x, column.y + 1, column.y + 4);
+    assert.ok((screen.offset() ?? 0) > WHEEL_LINES);
   } finally {
     await screen.close();
   }
@@ -377,21 +406,17 @@ function PanelView({ initial }: { initial: ApprovalPrompt }): React.ReactElement
       },
       style: { flexDirection: "column", height: "100%", width: "100%" },
     },
-    first.questionState
-      ? React.createElement(QuestionPanel, {
-          contentWidth: WIDTH,
-          maxRows,
-          onScrollBody,
-          onTurnBody,
-          state: first.questionState,
-        })
-      : React.createElement(ApprovalPanel, {
-          approval: first,
-          contentWidth: WIDTH,
-          maxRows,
-          onScrollBody,
-          onTurnBody,
-        }),
+    // Local patch (question-panel-wheel): as the view shows it - the area of the approvals hands
+    // the callbacks to the panel of an approval, and that panel hands them to the question it
+    // shows. The host called the question panel itself, and so did not see that the panel left
+    // the question without them: in a window a turn of the wheel over a question moved nothing.
+    React.createElement(ApprovalPanel, {
+      approval: first,
+      contentWidth: WIDTH,
+      maxRows,
+      onScrollBody,
+      onTurnBody,
+    }),
   );
 }
 

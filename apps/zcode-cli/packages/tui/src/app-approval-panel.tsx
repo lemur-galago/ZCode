@@ -112,9 +112,14 @@ export function ApprovalPanel({
 }): React.ReactElement {
   if (approval.questionState) {
     // Local patch (question-panel-height): the question panel measures its rows.
+    // Local patch (question-panel-wheel): the question gets the wheel and the thumb from here, as
+    // the request below does. They were not passed: in a window the thumb of a tall question was
+    // drawn, but a turn of the wheel over the question moved nothing, nor did a drag of the thumb.
     return h(QuestionPanel, {
       contentWidth,
       maxRows,
+      onScrollBody,
+      onTurnBody,
       queueLength,
       state: approval.questionState,
     });
