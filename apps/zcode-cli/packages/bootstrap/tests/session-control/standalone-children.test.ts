@@ -4,7 +4,11 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createSessionId, type ModelRequest, type ModelResult } from "@zcode/contracts";
 import { createSqliteSessionStore } from "@zcode/adapters/storage";
-import { createRegistryBackedTestApp } from "../helpers/registry-backed-test-app.js";
+// Local patch (child-session-model): a registry with a second model, for an app that switches.
+import {
+  createRegistryBackedTestApp,
+  createTestProviderRegistry,
+} from "../helpers/registry-backed-test-app.js";
 
 // Local patch (child-sessions-panel): the panel of the interface reads the sessions a session
 // created through its app - the live roots of the process, and the rows of the store that
@@ -49,7 +53,18 @@ async function until(read: () => Promise<boolean>): Promise<void> {
   throw new Error("The condition did not come in time");
 }
 
-async function fixture() {
+// Local patch (child-session-model): the fixture can run the main app the way the window of the
+// CLI does - the selection of its turns held apart from the runtime - with more models than
+// one, do a thing in the app before its turn that creates a session (switch the model, for
+// one), and see what the session it creates ran on.
+type FixtureOptions = {
+  cliDefault?: boolean;
+  models?: { providerId: string; modelId: string }[];
+  prepare?: (root: Awaited<ReturnType<typeof createRegistryBackedTestApp>>) => Promise<void>;
+  onChildRequest?: (run: { level: string | undefined; modelId: string }) => void;
+};
+
+async function fixture(options: FixtureOptions = {}) {
   const cwd = await mkdtemp(join(tmpdir(), "zcode-child-sessions-"));
   const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
   cleanups.push(async () => {
@@ -67,10 +82,19 @@ async function fixture() {
       skipUserConfig: true,
       env: { ZCODE_STORAGE_DIR: cwd },
       configuredDefaultModelSelection: { providerId: "zai", modelId: "glm-4.6" },
+      // Local patch (child-session-model): the mode of the CLI window, and the models of the test.
+      ...(options.cliDefault ? { modelSelectionMode: "cli-default" as const } : {}),
+      ...(options.models ? { providerRegistry: createTestProviderRegistry(options.models) } : {}),
       runtimeConfig: { workingDirectory: cwd, mode: "yolo" },
       modelExecutor: {
-        generateText: async (request) => {
-          if (isBackground(request)) return answer(CHILD_ANSWER);
+        generateText: async (request, execution) => {
+          if (isBackground(request)) {
+            options.onChildRequest?.({
+              level: request.options?.reasoningLevel,
+              modelId: execution.modelId,
+            });
+            return answer(CHILD_ANSWER);
+          }
           // The creator is asked once for the session; a turn that a notification wakes is not it.
           if (!resume && actorCalls++ === 0)
             return {
@@ -89,6 +113,8 @@ async function fixture() {
   cleanups.push(async () => {
     await root.close?.();
   });
+  // Local patch (child-session-model): what the test wants done in the app before its turn.
+  if (options.prepare) await options.prepare(root);
   await root.submitPrompt("Create another session");
   const childId = (await store.listSessions({ createdBy: sessionId }))[0]!.id;
   await until(async () => (await store.getSession(childId))?.lastOutcome === "completed");
@@ -141,6 +167,32 @@ describe("child sessions of an app", () => {
       creator: expect.objectContaining({ sessionId: f.sessionId, live: true }),
     });
     expect(child.findLiveSession!(f.sessionId)).toBe(f.root);
+  });
+
+  // Local patch (child-session-model): the root of the window of the CLI takes the model and the
+  // level of its turns from a holder apart from its runtime, and a session it created started on
+  // the default the process was started with. Once the window had switched the model or the
+  // level, the session ran on what the window had left. It starts on what the window runs on.
+  it("starts a session the app creates on the model and the reasoning level the app runs on", async () => {
+    const other = { providerId: "zai", modelId: "glm-5" };
+    const runs: Array<{ level: string | undefined; modelId: string }> = [];
+    const f = await fixture({
+      cliDefault: true,
+      models: [other],
+      onChildRequest: (run) => runs.push(run),
+      // The window switched to another model and chose a level on it; the default stays glm-4.6.
+      prepare: async (root) => {
+        await root.setModel({ ...other, options: { reasoningLevel: "deep" } });
+      },
+    });
+    expect(f.root.getModel()).toBe("zai/glm-5");
+    expect(f.root.getThoughtLevel()).toBe("deep");
+    // The session starts on the selection of the window - the model and the level - and ran on it.
+    const child = f.root.findLiveSession!(f.childId)!;
+    expect(child.getModelSelection!()).toEqual({ ...other, options: { reasoningLevel: "deep" } });
+    expect(child.getModel()).toBe("zai/glm-5");
+    expect(child.getThoughtLevel()).toBe("deep");
+    expect(runs).toEqual([{ level: "deep", modelId: "glm-5" }]);
   });
 
   it("links the sessions created before the link existed, read from the transcript of the creator", async () => {

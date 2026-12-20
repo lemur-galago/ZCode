@@ -7,6 +7,7 @@ import {
   SessionEventType,
   type CollaborationMode,
   type MessageWithParts,
+  type ModelSelection,
   type SessionId,
   type SessionInfo,
   type TraceContext,
@@ -145,6 +146,17 @@ export function createCliSessionControlRuntime(
   // when there is no main root (headless); build when neither is known.
   function inheritedMode(caller: Root | undefined): CollaborationMode {
     return mainRoot?.app.getMode() ?? caller?.app.getMode() ?? "build";
+  }
+  // Local patch (child-session-model): the selection a new root starts on - the model and the
+  // reasoning level of the main session of this process, the caller's when there is no main
+  // root (headless), and nothing when neither has one: the factory then keeps its default. It
+  // is a start selection only, and it is not given when the request names a model.
+  function inheritedModelSelection(caller: Root | undefined): ModelSelection | undefined {
+    return modelSelectionOf(mainRoot) ?? modelSelectionOf(caller);
+  }
+  function modelSelectionOf(root: Root | undefined): ModelSelection | undefined {
+    if (!root || root.failure) return undefined;
+    return root.app.getModelSelection?.();
   }
   // A root of this process that is sent work takes the mode of the main session again, so a
   // root made before the patch, or after the user switched the mode, does not keep asking. The
@@ -597,11 +609,19 @@ export function createCliSessionControlRuntime(
             const sessionId = createSessionId();
             let app: ZCodeApp | undefined;
             try {
+              // Local patch (child-session-model): a session asked without a model of its own
+              // starts on the model and the reasoning level of the main session. It started on
+              // the default the process was started with, which the main session leaves when the
+              // user switches the model or the level in the window.
+              const inherited = input.model
+                ? undefined
+                : inheritedModelSelection(roots.get(ctx.rootSession.sessionId));
               app = await options.createRootApp({
                 sessionId,
                 cwd: workspace.workspacePath,
                 resume: false,
                 ...(input.model ? { model: input.model } : {}),
+                ...(inherited ? { modelSelection: inherited } : {}),
                 traceContext: trace(ctx, sessionId),
                 // Local patch (child-session-attention): the new root starts in the mode of the
                 // main session instead of a fixed build.

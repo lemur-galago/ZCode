@@ -372,8 +372,12 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
             runtimeConfig: {
               workingDirectory: request.cwd,
               taskType: request.resume ? "fork" : "interactive",
-              // Local patch (child-session-attention): the manager names the start mode of the
-              // root - the mode of the main session; build when it names none.
+              // Local patch (child-session-attention): the mode the manager names - the mode of the
+              // main session; build when it names none.
+              // Local patch (child-session-model): the selection the manager names is the one the
+              // root starts on - the model and the reasoning level of the main session. It is a
+              // start selection: the default of the CLI is not written for it.
+              ...(request.modelSelection ? { modelSelection: request.modelSelection } : {}),
               mode: request.mode ?? "build",
             },
           });

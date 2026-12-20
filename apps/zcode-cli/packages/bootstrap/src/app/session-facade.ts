@@ -70,6 +70,8 @@ type SessionFacade = Pick<
   | "forkFromCheckpoint"
   | "getMode"
   | "getModel"
+  // Local patch (child-session-model): the whole selection, with its reasoning level.
+  | "getModelSelection"
   | "getCurrentModelOption"
   | "getModelOption"
   // Local patch (terminal-title).
@@ -102,7 +104,11 @@ type SessionFacade = Pick<
   | "setLocale"
   | "setTarget"
   | "updateTargetStatus"
->;
+> & {
+  // Local patch (child-session-model): the facade has it always; on an App of another host it
+  // may be absent, which is why it is optional there.
+  getModelSelection(): ModelSelection | undefined;
+};
 
 /** 打开 MCP App 时重连断开连接的等待上限，与 MCP 默认请求超时一致。 */
 const MCP_APP_OPEN_RECONNECT_BUDGET_MS = 30_000;
@@ -340,6 +346,8 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
     },
     getMode: () => deps.runtime.getMode(),
     getModel: () => formatLegacyRuntimeModelValue(readUserModelSelection(deps)),
+    // Local patch (child-session-model): the whole selection, with its reasoning level.
+    getModelSelection: () => readUserModelSelection(deps),
     getLocale: () => currentLocale,
     getTheme: () => deps.configResult.config.ui.theme as UiThemePreference,
     getDefaultThoughtLevel: () => {

@@ -1,5 +1,6 @@
 import type {
   CollaborationMode,
+  ModelSelection,
   SessionId,
   SessionStorePort,
   TraceContext,
@@ -12,6 +13,11 @@ export interface CliRootAppRequest {
   sessionId: SessionId;
   cwd: string;
   model?: string;
+  // Local patch (child-session-model): the selection the new root starts on - the model and the
+  // reasoning level of the main session of this process, the caller's when there is none. It is
+  // a start selection only: no default of the CLI is written for it. Not given when the request
+  // names a model, nor when neither session has a selection.
+  modelSelection?: ModelSelection;
   /** 只对本 manager 刚通过 stable fork 创建的全新 session 使用。 */
   resume: boolean;
   traceContext?: TraceContext;

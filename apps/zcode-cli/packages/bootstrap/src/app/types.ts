@@ -395,6 +395,11 @@ export interface ZCodeApp {
   close?(): Promise<void>;
   getMode(): CollaborationMode;
   getModel(): string;
+  // Local patch (child-session-model): the whole selection the session runs on - its model and
+  // its reasoning level - as it was chosen: the default of the CLI where the App holds one, the
+  // selection of the runtime otherwise. Undefined when none is chosen. The level is the one
+  // getThoughtLevel reads.
+  getModelSelection?(): ModelSelection | undefined;
   /** current-only 协议快照精确读取当前 Registry 模型，避免枚举整个目录。 */
   getCurrentModelOption?(): ZCodeModelOption | undefined;
   /** 只读 Registry 元数据；不要求选项完整，也不绑定执行模型。 */

@@ -17,7 +17,12 @@ import {
 import type { CliTrustedContext } from "@zcode/session-control/contracts";
 import type { ZCodeApp, ZCodeAppOptions } from "../../src/app/types.js";
 import { projectIdFromDirectory } from "../../src/app/paths.js";
-import { createRegistryBackedTestApp } from "../helpers/registry-backed-test-app.js";
+// Local patch (child-session-model): a registry with a second model, for a main session that
+// switches to another model.
+import {
+  createRegistryBackedTestApp,
+  createTestProviderRegistry,
+} from "../helpers/registry-backed-test-app.js";
 import { createCliSessionControlRuntime } from "../../src/cli-session-control/module.js";
 // Local patch (child-sessions-panel).
 import { liveSessionsOf } from "../../src/cli-session-control/live-sessions.js";
@@ -65,7 +70,10 @@ async function runCreatorTurn(f: { caller: ZCodeApp }) {
 }
 
 async function fixture(
-  generateText: (request: ModelRequest) => Promise<ModelResult>,
+  generateText: (
+    request: ModelRequest,
+    execution: { providerId: string; modelId: string },
+  ) => Promise<ModelResult>,
   limits?: CliSessionControlRuntimeOptions["limits"],
   provenance: "new-independent-root" | "unverified-history" = "unverified-history",
   // Local patch (child-session-attention): the mode of the main session, which a new root
@@ -74,7 +82,10 @@ async function fixture(
   mainMode: CollaborationMode = "yolo",
   // What the Apps of the fixture are built with on top of the defaults - a permission broker
   // that waits, for a session that needs attention.
-  appOptions: Pick<ZCodeAppOptions, "permissionBroker"> = {},
+  // Local patch (child-session-model): and a registry with more than the one model of the
+  // fixture, for a main session that switches to another model.
+  appOptions: Pick<ZCodeAppOptions, "permissionBroker"> &
+    Partial<Pick<ZCodeAppOptions, "providerRegistry">> = {},
 ) {
   const cwd = await mkdtemp(join(tmpdir(), "zcode-cli-control-"));
   const store = await createSqliteSessionStore({ dbPath: join(cwd, "sessions.sqlite") });
@@ -93,6 +104,7 @@ async function fixture(
   const createRootApp = vi.fn(async (input: CliRootAppRequest) => {
     const app = await createRegistryBackedTestApp({
       permissionBroker: appOptions.permissionBroker,
+      ...(appOptions.providerRegistry ? { providerRegistry: appOptions.providerRegistry } : {}),
       env: { ZCODE_STORAGE_DIR: cwd },
       skipUserConfig: true,
       sessionId: input.sessionId,
@@ -128,6 +140,9 @@ async function fixture(
         // Local patch (child-session-attention): as the factory of the App does, the mode the
         // manager asks for is the mode the new root starts in.
         ...(input.mode ? { mode: input.mode } : {}),
+        // Local patch (child-session-model): as the factory of the App does, the selection the
+        // manager names is the one the new root starts on.
+        ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
       },
     });
     if (input.model) await app.setModel(input.model);
@@ -216,6 +231,66 @@ describe("CLI session control runtime", () => {
     await expect(
       f.manager.control.createSession(f.ctx, { ...input, prompt: "changed" }),
     ).rejects.toMatchObject({ code: "conflict" });
+  });
+
+  // Local patch (child-session-model): a session created without a model starts on the selection
+  // of the main session - its model and its reasoning level. It started on the default the roots
+  // are made with, which the main session leaves when it switches the model or the level: from
+  // there on its sessions ran on what it had left.
+  it("starts a created session on the model and the reasoning level of the main session", async () => {
+    const other = { providerId: "zai", modelId: "glm-5" };
+    const ran: Array<{ level: string | undefined; modelId: string }> = [];
+    const f = await fixture(
+      async (request, execution) => {
+        ran.push({ level: request.options?.reasoningLevel, modelId: execution.modelId });
+        return answer;
+      },
+      undefined,
+      "unverified-history",
+      "yolo",
+      // A second model, for the main session to go to: the default stays glm-4.6.
+      { providerRegistry: createTestProviderRegistry([other]) },
+    );
+    // The main session switched to another model and chose a level on it.
+    await f.caller.setModel({ ...other, options: { reasoningLevel: "deep" } });
+    expect(f.caller.getModel()).toBe("zai/glm-5");
+    expect(f.caller.getThoughtLevel()).toBe("deep");
+
+    const created = await f.manager.control.createSession(f.ctx, {
+      prompt: "child",
+      requestId: "child-model",
+    });
+    await f.manager.control.waitSessions(f.ctx, {
+      operations: [created.operation!],
+      mode: "all",
+    });
+    // The root is asked for with the whole selection, it starts on it, and its turn runs on it.
+    expect(f.createRootApp.mock.calls[1]![0]).toMatchObject({
+      modelSelection: { ...other, options: { reasoningLevel: "deep" } },
+    });
+    const child = (await f.createRootApp.mock.results[1]!.value) as ZCodeApp;
+    expect(child.getModelSelection!()).toEqual({ ...other, options: { reasoningLevel: "deep" } });
+    expect(child.getModel()).toBe("zai/glm-5");
+    expect(child.getThoughtLevel()).toBe("deep");
+    expect(ran[0]).toEqual({ level: "deep", modelId: "glm-5" });
+
+    // A model the request asks for is the one the root starts on: nothing is inherited.
+    const asked = await f.manager.control.createSession(f.ctx, {
+      prompt: "child with a model",
+      requestId: "child-with-model",
+      model: "zai/glm-4.6",
+    });
+    await f.manager.control.waitSessions(f.ctx, { operations: [asked.operation!], mode: "all" });
+    expect(f.createRootApp.mock.calls[2]![0]).toMatchObject({ model: "zai/glm-4.6" });
+    expect(f.createRootApp.mock.calls[2]![0]).not.toHaveProperty("modelSelection");
+
+    // A main session without a selection leaves the root to the default, as before.
+    f.caller.getModelSelection = () => undefined;
+    await f.manager.control.createSession(f.ctx, {
+      prompt: "child without a selection",
+      requestId: "child-without-selection",
+    });
+    expect(f.createRootApp.mock.calls[3]![0]).not.toHaveProperty("modelSelection");
   });
 
   // Local patch (child-sessions-panel): the row of a created session, and of a fork, says who

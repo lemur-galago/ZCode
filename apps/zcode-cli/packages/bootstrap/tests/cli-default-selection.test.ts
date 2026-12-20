@@ -182,6 +182,12 @@ describe("CLI 默认选择与 Session 续跑选择", () => {
       app.runtime.setSessionModelSelection(idle);
       expect(app.getModel()).toBe("provider-b/model-b");
       expect(app.getThoughtLevel()).toBe("low");
+      // Local patch (child-session-model): the selection of the CLI default, model and level,
+      // not the one of the runtime, which the line above set to the idle model.
+      expect(app.getModelSelection!()).toEqual({
+        ...selected,
+        options: { reasoningLevel: "low" },
+      });
       requests.length = 0;
       await app.submitPrompt("Use the CLI default");
       expect(requests).toEqual(["provider-b/model-b/low"]);

@@ -290,6 +290,9 @@ describe("session facade model selection", () => {
       thoughtLevel: "low",
     });
     expect(modelSelection.options?.reasoningLevel).toBe("low");
+    // Local patch (child-session-model): the whole selection, read where the level is read from -
+    // the runtime here, where the App holds no selection of the CLI.
+    expect(facade.getModelSelection()).toEqual(modelSelection);
 
     // Bot /model 的结构化命令必须完整应用，不能先转成字符串而丢掉档位。
     saveSessionEntry.mockClear();
