@@ -5,13 +5,53 @@ import type React from "react";
 import type { ApprovalDecision, ApprovalPrompt } from "./app-model.js";
 import { approvalDecisions } from "./app-model.js";
 import { clampIndex } from "./app-input.js";
-import { handleQuestionKey } from "./app-question-state.js";
+import { handleQuestionKey, questionStateScrolledTo } from "./app-question-state.js";
 import { asRecord, stringField } from "./state.js";
 // Local patch (approval-window): the keys that move the window of the request.
 import { scrolledOffset } from "./app-approval-window.js";
 
 const COMMAND_INPUT_FIELD = "command";
 const DESCRIPTION_INPUT_FIELD = "description";
+
+// Local patch (approval-scrollbar): the thumb and the wheel of the panel move the window of the
+// request, or of the question, that the panel shows - the first of the queue.
+export function scrollShownApprovalBody(
+  setApprovalQueue: React.Dispatch<React.SetStateAction<ApprovalPrompt[]>>,
+  offset: number,
+): void {
+  setApprovalQueue((current) => withShownBodyScroll(current, offset));
+}
+
+/**
+ * Local patch (approval-scrollbar): a turn of the wheel over the panel moves that window by
+ * `lines`, from where the window is. The turn is counted in the update of the queue, where the
+ * state is the latest: turns that come before the panel is drawn again are not lost.
+ */
+export function turnShownApprovalBody(
+  setApprovalQueue: React.Dispatch<React.SetStateAction<ApprovalPrompt[]>>,
+  lines: number,
+): void {
+  setApprovalQueue((current) => {
+    const [first] = current;
+    const window = (first?.questionState ?? first)?.window;
+    if (!first || !window) return current;
+    const shown = first.questionState ?? first;
+    const last = window.total - window.rows;
+    const offset = Math.max(0, Math.min(last, (shown.bodyScroll ?? window.offset) + lines));
+    return withShownBodyScroll(current, offset);
+  });
+}
+
+/** The queue with the window of its first request, or question, moved to the given first line. */
+function withShownBodyScroll(current: ApprovalPrompt[], offset: number): ApprovalPrompt[] {
+  const [first, ...rest] = current;
+  if (!first) return current;
+  if (!first.questionState) return [{ ...first, bodyScroll: offset }, ...rest];
+  return [
+    { ...first, questionState: questionStateScrolledTo(first.questionState, offset) },
+    ...rest,
+  ];
+}
 
 export function decisionsForApproval(request: PermissionBrokerRequest): ApprovalDecision[] {
   return request.approvalMode === "user-once" ? ["allow_once", "deny"] : approvalDecisions;

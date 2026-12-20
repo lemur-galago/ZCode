@@ -29,12 +29,24 @@ export function selectedOptionRowKey(state: QuestionPromptState): string | undef
 // Local patch (approval-window): the window of the panel as it was drawn says where the
 // rows are; the offset that has the selected option in the window is kept for the next one.
 // The first option is asked back to the top: its question is read again.
+// Local patch (approval-scrollbar): the panel keeps the option once more from the rows of its
+// next drawing, which may lie elsewhere than in the window it drew last.
 function keepSelectedOptionInWindow(draft: QuestionPromptState): void {
+  delete draft.keptRow;
   if (!draft.window || draft.selectedOptionIndex === 0) {
     delete draft.bodyScroll;
     return;
   }
   draft.bodyScroll = offsetKeepingRow(draft.window, selectedOptionRowKey(draft), draft.window.offset);
+}
+
+// Local patch (approval-scrollbar): the state of the question with the window of its panel moved
+// to the given first line, for the thumb and the wheel of the panel.
+export function questionStateScrolledTo(
+  state: QuestionPromptState,
+  offset: number,
+): QuestionPromptState {
+  return { ...cloneQuestionState(state), bodyScroll: offset };
 }
 
 export function createQuestionPromptState(input: AskUserQuestionInput): QuestionPromptState {
@@ -91,6 +103,16 @@ export function handleQuestionKey(
 
   if (key.name === "escape") {
     denyQuestion(approval, setApprovalQueue, setStatus);
+    return;
+  }
+
+  // Local patch (approval-scrollbar): the keys of scrolling move the window freely. It comes
+  // back to the selected option when the selection moves, not when the text is scrolled.
+  const scrolled = scrolledOffset(key, state.window);
+  if (scrolled !== undefined) {
+    update((draft) => {
+      draft.bodyScroll = scrolled;
+    });
     return;
   }
 
@@ -212,6 +234,8 @@ function handleOtherAnswerKey(
       draft.otherBuffer = "";
       // Local patch (approval-window): back from the field, the window follows the selection again.
       delete draft.bodyScroll;
+      // Local patch (approval-scrollbar): the panel brings the option it came to into the window.
+      delete draft.keptRow;
       if (target.multiSelect) {
         draft.multiSelections[target.question] = [
           ...new Set([...(draft.multiSelections[target.question] ?? []), "Other"]),
@@ -226,6 +250,8 @@ function handleOtherAnswerKey(
       draft.editingOther = false;
       draft.otherBuffer = "";
       delete draft.bodyScroll;
+      // Local patch (approval-scrollbar): as after an answer that was accepted.
+      delete draft.keptRow;
     });
     setStatus("Other input cancelled.");
     return;

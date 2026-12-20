@@ -5,6 +5,8 @@ import type { TuiCopy } from "@zcode/i18n";
 import { palette } from "./app-model.js";
 import { SidebarSectionHeader } from "./app-sidebar-section-header.js";
 import { SIDEBAR_CONTENT_WIDTH } from "./app-sidebar-layout.js";
+// Local patch (approval-scrollbar): the slider of the list is drawn like the one of the sidebar.
+import { trackSidebarListScroller } from "./app-transcript-scrollbar.js";
 import { truncateDisplay } from "./app-terminal-width.js";
 import type { SubagentItem, SubagentsController } from "./app-subagents.js";
 
@@ -53,6 +55,9 @@ export function SubagentsSection({
           {
             id: "subagent-directory",
             scrollX: false,
+            // Local patch (approval-scrollbar): no stock track over the sidebar; the ref
+            // draws the thumb of the list in the colors of the panel.
+            ref: trackSidebarListScroller,
             // Local patch (sidebar-scroll): mouse events bubble, so a wheel turn
             // over a list that scrolls itself must not also scroll the sidebar
             // it sits in.

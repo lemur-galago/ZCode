@@ -20,6 +20,8 @@ import {
   TRANSCRIPT_MIN_HEIGHT,
 } from "./app-transcript-components.js";
 import { displayWidth, wordWrappedLineCount } from "./app-terminal-width.js";
+// Local patch (approval-scrollbar): the thumb of the window is drawn like the thumb of the sidebar.
+import { sidebarThumbGeometry, type ThumbGeometry } from "./app-sidebar-scrollbar.js";
 
 /** Border and padding, top and bottom. The panel is this tall plus its rows. */
 export const PANEL_CHROME_ROWS = 4;
@@ -221,6 +223,57 @@ export function windowOutsideLabel(window: BodyWindow): string {
   if (above > 0) return `(${count(above)} above)`;
   if (below > 0) return `(${count(below)} below)`;
   return "";
+}
+
+// Local patch (approval-scrollbar): the scrollbar of the body. The window was moved by the keys
+// alone, and a line of text under the options was all that said where in the body it was. A
+// column one cell wide lies in the right padding of the panel now, as tall as the rows of the
+// window, and draws the thumb the way the sidebar does. The lines of the body are its content,
+// the rows of the window its viewport.
+
+/** The id of the column of the scrollbar of the body. */
+export const WINDOW_SCROLLBAR_ID = "approval-scrollbar";
+/** The padding of the panel, in rows: the column of the scrollbar lies in it, over no text. */
+export const PANEL_PADDING_ROWS = 1;
+/** The lines a turn of the wheel over the panel moves the window. */
+export const WHEEL_LINES = 3;
+
+/**
+ * The rows between the inner edge of the top border of the panel and its window: the padding,
+ * and the line over the window when the panel draws one (a request does, a question does not).
+ */
+export function approvalScrollbarTop(lineOverTheWindow: boolean): number {
+  return PANEL_PADDING_ROWS + (lineOverTheWindow ? 1 : 0);
+}
+
+/**
+ * The thumb of the scrollbar of the body, in whole rows of the window: its length is the share
+ * of the window in the body, it travels from the first line to the last. Null when there is
+ * nothing to scroll.
+ */
+export function windowThumbGeometry(window: BodyWindow): ThumbGeometry | null {
+  return sidebarThumbGeometry(
+    { content: window.total, scrollTop: window.offset, viewport: window.rows },
+    window.rows,
+  );
+}
+
+/**
+ * The first line of the window after a turn of the wheel, or undefined when the wheel does not
+ * turn it: a body that fits, a turn along the other axis, or the window already at that end.
+ */
+export function wheeledWindowOffset(
+  window: BodyWindow | undefined,
+  direction: string | undefined,
+  lines: number = WHEEL_LINES,
+): number | undefined {
+  if (!window) return undefined;
+  const last = window.total - window.rows;
+  if (direction === "up") return window.offset > 0 ? Math.max(0, window.offset - lines) : undefined;
+  if (direction === "down") {
+    return window.offset < last ? Math.min(last, window.offset + lines) : undefined;
+  }
+  return undefined;
 }
 
 /**

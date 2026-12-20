@@ -90,6 +90,10 @@ export function AppView(props: {
   toggleSidebar?: () => boolean;
   activeTurnId?: TurnId;
   approvalQueue: ApprovalPrompt[];
+  // Local patch (approval-scrollbar): moves the window of the request or the question the
+  // panel shows, for its thumb and for the wheel over it.
+  onScrollApprovalBody?: (offset: number) => void;
+  onTurnApprovalBody?: (lines: number) => void;
   busy: boolean;
   cacheStats?: CacheStats;
   contextUsage: ContextUsage;
@@ -360,6 +364,9 @@ export function AppView(props: {
             // Local patch (approval-window): the panel leaves the terminal its padding and a
             // transcript, and its title says where the request is in the queue.
             maxRows: approvalPanelMaxRows(terminalHeight),
+            // Local patch (approval-scrollbar): the thumb and the wheel of the panel.
+            onScrollBody: props.onScrollApprovalBody,
+            onTurnBody: props.onTurnApprovalBody,
             queueLength: props.approvalQueue.length,
           })
         : actionSelection

@@ -12,11 +12,14 @@ import {
 import { truncateDisplay, wordWrappedLineCount } from "./app-terminal-width.js";
 // Local patch (approval-window): the request is a window under decisions that stay in place.
 import {
+  approvalScrollbarTop,
   fitBodyWindow,
   queueLabel,
   windowPositionLabel,
   type WindowPiece,
 } from "./app-approval-window.js";
+// Local patch (approval-scrollbar): the thumb of the window in the padding of the panel, and the wheel.
+import { PanelScrollbar, panelWheel } from "./app-approval-scrollbar.js";
 import { QuestionPanel } from "./app-question-panel.js";
 
 const h = React.createElement as (
@@ -41,6 +44,8 @@ export function ApprovalArea({
   copy,
   mainSessionId,
   maxRows,
+  onScrollBody,
+  onTurnBody,
   queueLength,
 }: {
   approval: ApprovalPrompt;
@@ -49,6 +54,10 @@ export function ApprovalArea({
   mainSessionId?: string;
   /** The rows the panel may take; undefined leaves it as tall as its rows. */
   maxRows?: number;
+  // Local patch (approval-scrollbar): moves the window of the body to a line, for the thumb, and
+  // by a number of lines, for the wheel.
+  onScrollBody?: (offset: number) => void;
+  onTurnBody?: (lines: number) => void;
   /** The requests waiting in the queue; the first of them is the one shown. */
   queueLength?: number;
 }): React.ReactElement {
@@ -70,6 +79,8 @@ export function ApprovalArea({
       approval,
       contentWidth,
       maxRows: originSessionId && maxRows !== undefined ? maxRows - 1 : maxRows,
+      onScrollBody,
+      onTurnBody,
       queueLength,
     }),
   );
@@ -87,11 +98,16 @@ export function ApprovalPanel({
   approval,
   contentWidth,
   maxRows,
+  onScrollBody,
+  onTurnBody,
   queueLength,
 }: {
   approval: ApprovalPrompt;
   contentWidth?: number;
   maxRows?: number;
+  // Local patch (approval-scrollbar): see ApprovalArea.
+  onScrollBody?: (offset: number) => void;
+  onTurnBody?: (lines: number) => void;
   queueLength?: number;
 }): React.ReactElement {
   if (approval.questionState) {
@@ -137,6 +153,8 @@ export function ApprovalPanel({
     "box",
     {
       title: `Approval required: ${approval.request.toolName}${queueLabel(queueLength)}`,
+      // Local patch (approval-scrollbar): a turn of the wheel over the panel moves the window.
+      ...(fitted.window ? { onMouseScroll: panelWheel(fitted.window, onTurnBody) } : {}),
       style: {
         backgroundColor: palette.panel,
         border: true,
@@ -149,6 +167,17 @@ export function ApprovalPanel({
       },
     },
     ...[...pieces, ...rows.pinned].map(panelRow),
+    // Local patch (approval-scrollbar): the thumb of the window, beside its rows, in the right
+    // padding of the panel. The request has its line over the window above them.
+    fitted.window
+      ? h(PanelScrollbar, {
+          key: "approval-scrollbar",
+          onScroll: onScrollBody,
+          thumbColor: () => palette.muted,
+          top: approvalScrollbarTop(true),
+          window: fitted.window,
+        })
+      : null,
   );
 }
 

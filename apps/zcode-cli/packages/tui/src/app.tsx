@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { AppView } from "./app-view.js";
 // Local patch (child-session-attention): the tab says when the session waits for the user.
 import { attentionCounts, attentionMarks, terminalTitleLabel } from "./app-terminal-title.js";
+// Local patch (approval-scrollbar): the thumb and the wheel of the panel of an approval move its window.
+import { scrollShownApprovalBody, turnShownApprovalBody } from "./app-approval.js";
 import type { PromptInputEditor } from "./app-input-pane.js";
 import {
   selectionCopyStatus,
@@ -336,6 +338,16 @@ export function TuiApp({
   const requestPermission = useMemo(
     () => createTuiPermissionRequester({ setApprovalQueue, setStatus }),
     [],
+  );
+  // Local patch (approval-scrollbar): the thumb and the wheel of the panel of an approval or a
+  // question move the window of its body.
+  const scrollApprovalBody = useCallback(
+    (offset: number) => scrollShownApprovalBody(setApprovalQueue, offset),
+    [setApprovalQueue],
+  );
+  const turnApprovalBody = useCallback(
+    (lines: number) => turnShownApprovalBody(setApprovalQueue, lines),
+    [setApprovalQueue],
   );
   const registerPermissionRequester = options.registerPermissionRequester;
   // 挂载期间审批入口一直有效：主会话回合之外的询问（后台会话、通知驱动的回合）也进同一队列。
@@ -726,6 +738,9 @@ export function TuiApp({
     toggleSidebar: sidebar.toggleSidebar,
     activeTurnId,
     approvalQueue,
+    // Local patch (approval-scrollbar).
+    onScrollApprovalBody: scrollApprovalBody,
+    onTurnApprovalBody: turnApprovalBody,
     busy,
     cacheStats,
     contextUsage,

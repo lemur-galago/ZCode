@@ -136,6 +136,10 @@ export type QuestionPromptState = {
   currentQuestionIndex: number;
   editingOther: boolean;
   input: AskUserQuestionInput;
+  // Local patch (approval-scrollbar): the row of the option the window kept at its last drawing
+  // (written by the panel). The panel keeps the selected option again only when the selection
+  // has come to another row, so that scrolling the text moves the window freely meanwhile.
+  keptRow?: string;
   multiSelections: Record<string, string[]>;
   otherBuffer: string;
   otherText: Record<string, string>;

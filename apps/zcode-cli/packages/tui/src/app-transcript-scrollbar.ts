@@ -38,6 +38,18 @@ export function trackTranscriptScroller(box: ScrollBoxRenderable | null): void {
 }
 
 /**
+ * Local patch (approval-scrollbar): a list inside the sidebar - the subagents, the sessions the
+ * session created - is a scroll box of its own. Its stock slider drew a dark track with a thumb
+ * of block glyphs over the light sidebar as soon as the list did not fit its rows. The list
+ * draws its thumb the way the transcript does, in the colors of the sidebar: the track takes
+ * the color of the panel and disappears into it, the thumb the one of the muted text. One ref
+ * for every list: the drag is a state of each slider.
+ */
+export function trackSidebarListScroller(box: ScrollBoxRenderable | null): void {
+  trackScrollThumb(box, { background: () => palette.panelAlt, thumb: () => palette.muted });
+}
+
+/**
  * Local patch (transcript-arrows): a click on an arrow of the transcript's
  * scroll bar scrolls by half a viewport once. The stock arrow goes on scrolling
  * while the button is held, and stops only when the button comes up over that
