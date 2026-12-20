@@ -1,4 +1,6 @@
 import { type ColorInput, type ScrollBoxRenderable } from "@mbears/opentui-core";
+// Local patch (list-page-keys): the same lists take the page keys under the pointer.
+import { trackSidebarListPageKeys } from "./app-list-page-keys.js";
 import { palette } from "./app-model.js";
 import {
   createThumbDrag,
@@ -47,6 +49,8 @@ export function trackTranscriptScroller(box: ScrollBoxRenderable | null): void {
  */
 export function trackSidebarListScroller(box: ScrollBoxRenderable | null): void {
   trackScrollThumb(box, { background: () => palette.panelAlt, thumb: () => palette.muted });
+  // Local patch (list-page-keys): the list may take the page keys while the pointer is over it.
+  trackSidebarListPageKeys(box);
 }
 
 /**

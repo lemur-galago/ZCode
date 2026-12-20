@@ -4,6 +4,8 @@ import { useKeyboard, usePaste, useRenderer } from "@mbears/opentui-react";
 import { useCallback, useRef } from "react";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { handleApprovalKey } from "./app-approval.js";
+// Local patch (list-page-keys): the lists of the sidebar take the page keys under the pointer.
+import { pageScrollListUnderPointer, useSidebarListPointer } from "./app-list-page-keys.js";
 import { handleSelectionKey } from "./app-input.js";
 import type { PromptInputEditor } from "./app-input-pane.js";
 import {
@@ -143,6 +145,8 @@ export function useTuiKeyboardControls({
   const ctrlCExitGuardRef = useRef<CtrlCExitGuard>(createCtrlCExitGuard());
   const sidebarShortcutRef = useRef<SidebarShortcutState>(createSidebarShortcutState());
   const renderer = useRenderer();
+  // Local patch (list-page-keys): where the pointer is, for the page keys of the sidebar lists.
+  useSidebarListPointer(renderer);
 
   usePaste((event) => {
     if (readOnlyView || approvalQueue[0]) {
@@ -219,6 +223,14 @@ export function useTuiKeyboardControls({
           handleSelectionKey(key, selection, setSelection, setStatus, submitValue, () => {
             abortControllerRef.current?.abort();
           });
+          return;
+        }
+
+        // Local patch (list-page-keys): a list of the sidebar under the pointer - the subagents,
+        // the sessions the session created - takes the page keys, as it takes the wheel. With
+        // the pointer elsewhere, or over a list that fits its rows, they scroll the transcript.
+        if (pageScrollListUnderPointer(renderer, key)) {
+          consumeKey(key);
           return;
         }
 
