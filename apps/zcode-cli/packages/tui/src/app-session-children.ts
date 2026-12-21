@@ -102,6 +102,29 @@ export function sinceLabel(updatedAt: number, now: number): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
+/** The moment the label of a session changes next: "just now" a minute after the change, then at
+ * every round number of the step it is told in. A time that is no number never changes. */
+export function sinceChangeAt(updatedAt: number, now: number): number | undefined {
+  if (!Number.isFinite(updatedAt) || !Number.isFinite(now)) return undefined;
+  const elapsed = Math.max(0, now - updatedAt);
+  const step = elapsed >= 86_400_000 ? 86_400_000 : elapsed >= 3_600_000 ? 3_600_000 : 60_000;
+  return updatedAt + (Math.floor(elapsed / step) + 1) * step;
+}
+
+// Local patch (sessions-clock): the earliest change among the sessions - the moment the section
+// that shows them is to be drawn again.
+export function nextSinceChange(
+  sessions: readonly TuiChildSession[],
+  now: number,
+): number | undefined {
+  let next: number | undefined;
+  for (const session of sessions) {
+    const change = sinceChangeAt(session.updatedAt, now);
+    if (change !== undefined && (next === undefined || change < next)) next = change;
+  }
+  return next;
+}
+
 export type ChildSessionsController = {
   items: TuiChildSession[];
   /** The session that created the current one, when one did. */

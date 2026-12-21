@@ -10,6 +10,7 @@ import React from "react";
 import { useTerminalDimensions } from "@mbears/opentui-react";
 import { palette } from "./app-model.js";
 import {
+  nextSinceChange,
   SESSIONS_COPY,
   sessionsTitle,
   sinceLabel,
@@ -42,6 +43,11 @@ export function sessionStateLine(session: TuiChildSession, now: number): string 
   return `  ${SESSIONS_COPY.state[session.state]} · ${sinceLabel(session.updatedAt, now)}`;
 }
 
+// Local patch (sessions-clock): the longest the runtime waits. A longer delay Node cuts to one
+// millisecond: a time far ahead - the clock of another machine in the store - would then wake
+// the section over and over until the clock catches up.
+const CLOCK_MAX_DELAY_MS = 2_147_483_647;
+
 export function SessionsSection({
   contentWidth,
   controller,
@@ -64,7 +70,14 @@ export function SessionsSection({
   const { items, creator, selected } = controller;
   const labels = SESSIONS_COPY;
   const rowWidth = (contentWidth ?? SIDEBAR_CONTENT_WIDTH) - 1;
+  // Local patch (sessions-clock): the words are read off the clock when the section draws, and it
+  // drew again only when something else changed - a click, a change of a session, a key in the
+  // field - so in a quiet window "5m ago" stood for as long as the window was quiet. Now the
+  // section wakes itself at the moment the first of its labels changes: the counter is all the
+  // wake changes, and what is drawn again is the section alone.
+  const [, wake] = React.useState(0);
   const now = Date.now();
+  const nextChange = expanded ? nextSinceChange(items, now) : undefined;
   const contentHeight = (creator ? 1 : 0) + items.length * 2 + (items.length ? 0 : 1);
   const stopped =
     (action: () => void) =>
@@ -72,6 +85,19 @@ export function SessionsSection({
       event.stopPropagation();
       action();
     };
+  // Local patch (sessions-clock): after every drawing exactly one timer is set, for the earliest
+  // change of the labels, and the cleanup took the timer of the drawing before away; a section
+  // that is folded, empty or gone has none. The timer holds the counter alone and does not keep
+  // the process alive.
+  React.useEffect(() => {
+    if (nextChange === undefined) return;
+    const timer = setTimeout(
+      () => wake((value) => value + 1),
+      Math.min(CLOCK_MAX_DELAY_MS, Math.max(0, nextChange - Date.now())),
+    );
+    timer.unref();
+    return () => clearTimeout(timer);
+  });
   return h(
     "box",
     { id: "sessions-section", style: { flexDirection: "column", flexShrink: 0 } },

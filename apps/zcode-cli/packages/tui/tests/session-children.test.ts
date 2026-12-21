@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import type { Renderable } from "@mbears/opentui-core";
 import { testRender } from "@mbears/opentui-react/test-utils";
 import { getZCodeCopy } from "@zcode/i18n";
 import React, { act } from "react";
@@ -7,9 +8,11 @@ import { SessionView } from "../src/app-session-view.js";
 import {
   SESSION_ITEM_TYPE,
   SESSIONS_COPY,
+  nextSinceChange,
   sameSessions,
   sessionItem,
   sessionsTitle,
+  sinceChangeAt,
   sinceLabel,
   useSidebarViews,
   type ChildSessionsController,
@@ -81,6 +84,66 @@ test("the time of the last change is told as how long ago it was", () => {
   );
 });
 
+// Local patch (sessions-clock): the moment the words change, and the section that wakes itself.
+
+test("the moment a label changes next is the first round number of its step", () => {
+  const at = Date.parse("2026-12-21T10:00:00.000Z");
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  // "just now" a minute after the change, to the millisecond.
+  assert.equal(sinceChangeAt(at, at), at + minute);
+  assert.equal(sinceChangeAt(at, at + minute - 1), at + minute);
+  // Then at every round minute, hour and day.
+  assert.equal(sinceChangeAt(at, at + minute), at + 2 * minute);
+  assert.equal(sinceChangeAt(at, at + 5 * minute + 1), at + 6 * minute);
+  assert.equal(sinceChangeAt(at, at + hour - 1), at + hour);
+  assert.equal(sinceChangeAt(at, at + hour), at + 2 * hour);
+  assert.equal(sinceChangeAt(at, at + day - 1), at + day);
+  // A day is told in whole days: "1d ago" lasts from the first to the second.
+  assert.equal(sinceChangeAt(at, at + 26 * hour), at + 48 * hour);
+  // A clock that runs ahead of the store: "just now" until a minute after the change.
+  assert.equal(sinceChangeAt(at, at - 10 * minute), at + minute);
+  // A time that is no number changes nothing.
+  assert.equal(sinceChangeAt(Number.NaN, at), undefined);
+  assert.equal(sinceChangeAt(at, Number.NaN), undefined);
+
+  // The words are the same from one change to the next, and other right at it.
+  const ranges: readonly (readonly [number, number])[] = [
+    [0, 3 * minute],
+    [hour - minute, hour + minute],
+    [day - minute, day + minute],
+  ];
+  for (const [from, to] of ranges) {
+    let change = sinceChangeAt(at, at + from);
+    let label = sinceLabel(at, at + from);
+    while (change !== undefined && change <= at + to) {
+      assert.equal(sinceLabel(at, change - 1), label);
+      const next = sinceLabel(at, change);
+      assert.notEqual(next, label);
+      label = next;
+      change = sinceChangeAt(at, change);
+    }
+  }
+});
+
+test("the list is drawn again at the earliest change of its sessions", () => {
+  const at = Date.parse("2026-12-21T10:00:00.000Z");
+  const items = [
+    session({ sessionId: "a", updatedAt: at - 5 * 60_000 }),
+    session({ sessionId: "b", updatedAt: at - 59_000 }),
+    session({ sessionId: "c", updatedAt: at - 26 * 3_600_000 }),
+  ];
+  assert.equal(nextSinceChange(items, at), at + 1_000);
+  assert.equal(nextSinceChange([items[0]!, items[2]!], at), at + 60_000);
+  assert.equal(nextSinceChange([], at), undefined);
+  // A session whose time is no number asks for nothing.
+  assert.equal(
+    nextSinceChange([session({ sessionId: "a", updatedAt: Number.NaN })], at),
+    undefined,
+  );
+});
+
 test("a session stands in the one read-only selection as an item of the subagents", () => {
   const item = sessionItem(session({ sessionId: "sess_a", state: "approval" }));
   assert.equal(item.childSessionId, "sess_a");
@@ -143,9 +206,17 @@ async function show(element: React.ReactElement, width = 60, height = 30) {
   await paint();
   const frame = () => (view?.captureCharFrame().split("\n") ?? []).map((line) => line.trimEnd());
   const rowOf = (text: string): number => frame().findIndex((line) => line.includes(text));
+  // What the tree holds: every renderable under the root, counted.
+  const drawn = (): number => {
+    const count = (node: Renderable): number =>
+      1 + node.getChildren().reduce((sum, child) => sum + count(child), 0);
+    return view ? count(view.renderer.root) : 0;
+  };
   return {
     frame,
     rowOf,
+    drawn,
+    paint,
     // Markdown is parsed in a worker: the text of an answer lands a few frames later.
     waitFor: async (text: string): Promise<void> => {
       for (let attempt = 0; attempt < 200 && !shown(frame(), text); attempt++) {
@@ -264,6 +335,155 @@ test("a folded section is its header alone, and an empty one says so", async () 
   } finally {
     await empty.close();
   }
+});
+
+// The timers of the section stand in the place of the ones of the runtime: the test holds them,
+// counts them and fires them when the clock reaches them. The clock stands still until the test
+// moves it. The timers of everyone else - the renderer, the mock mouse - run as they are.
+type HeldTimer = { at: number; detached: boolean; fire(): void };
+
+function clockOf(t: TestContext, start: number) {
+  type Timers = {
+    setTimeout: (fire: () => void, delay?: number) => object;
+    clearTimeout: (handle: object) => void;
+  };
+  let time = start;
+  const timers = new Map<object, HeldTimer>();
+  // The timers of the runtime stay in their place for everyone else: the renderer sets one per
+  // frame it draws, and a click of the mock mouse waits on one.
+  const runtime = { setTimeout: globalThis.setTimeout, clearTimeout: globalThis.clearTimeout };
+  t.mock.method(Date, "now", () => time);
+  t.mock.method(globalThis as unknown as Timers, "setTimeout", (fire: () => void, delay = 0) => {
+    // The timer of the section is told by the file that sets it.
+    if (!(new Error().stack ?? "").includes("app-sidebar-children"))
+      return runtime.setTimeout(fire, delay);
+    const timer: HeldTimer = { at: time + delay, detached: false, fire };
+    const handle = {
+      unref: () => {
+        timer.detached = true;
+      },
+    };
+    timers.set(handle, timer);
+    return handle;
+  });
+  t.mock.method(globalThis as unknown as Timers, "clearTimeout", (handle: object) => {
+    if (timers.delete(handle)) return;
+    runtime.clearTimeout(handle as NodeJS.Timeout);
+  });
+  return {
+    timers,
+    time: () => time,
+    /** The clock moves, and every timer it reaches fires, as the runtime would make them. */
+    advance: async (ms: number): Promise<void> => {
+      time += ms;
+      for (const [handle, timer] of timers) {
+        if (timer.at > time) continue;
+        timers.delete(handle);
+        await act(async () => {
+          timer.fire();
+          await settle();
+        });
+      }
+    },
+  };
+}
+
+// A host that draws the section again when a row is opened, as the sidebar draws it again when
+// something else changed, and that folds the section from its header.
+function Host(props: { controller: ChildSessionsController }): React.ReactElement {
+  const [expanded, setExpanded] = React.useState(true);
+  const [, again] = React.useState(0);
+  return React.createElement(SessionsSection, {
+    controller: props.controller,
+    expanded,
+    onToggle: () => setExpanded((value) => !value),
+    onOpen: () => again((value) => value + 1),
+    onOpenCreator() {},
+  });
+}
+
+test("the rows tell the time on by themselves, from one timer that goes with the section", async (t) => {
+  const at = Date.parse("2026-12-21T10:00:00.000Z");
+  const clock = clockOf(t, at);
+  const items = [
+    session({ sessionId: "sess_fresh", title: "Fresh", state: "running", updatedAt: at - 59_000 }),
+    session({ sessionId: "sess_recent", title: "Recent", updatedAt: at - 5 * 60_000 }),
+    session({ sessionId: "sess_old", title: "Old", updatedAt: at - 26 * 3_600_000 }),
+  ];
+  const screen = await show(React.createElement(Host, { controller: controller({ items }) }));
+  // The second line of the row of a session: its state and the time of its last change.
+  const stateOf = (title: string): string => {
+    const lines = screen.frame();
+    const row = lines.findIndex((line) => line.includes(`· ${title}`));
+    return (lines[row + 1] ?? "").trim();
+  };
+  // The one timer of the section: when it fires and whether it holds the process.
+  const timer = (): HeldTimer | undefined => [...clock.timers.values()][0];
+  try {
+    assert.equal(stateOf("Fresh"), "running · just now");
+    assert.equal(stateOf("Recent"), "turn ended · 5m ago");
+    assert.equal(stateOf("Old"), "turn ended · 1d ago");
+    const drawn = screen.drawn();
+
+    // A millisecond before the change nothing happens; at it the words move on by themselves.
+    await clock.advance(999);
+    assert.equal(stateOf("Fresh"), "running · just now");
+    await clock.advance(1);
+    await screen.paint();
+    assert.equal(stateOf("Fresh"), "running · 1m ago");
+    assert.equal(stateOf("Recent"), "turn ended · 5m ago");
+
+    // One timer did it, for the change that came first; the next is set for the next change, and
+    // does not keep the process alive.
+    assert.equal(clock.timers.size, 1);
+    assert.equal(timer()?.at, at + 60_000);
+    assert.equal(timer()?.detached, true);
+
+    // The next change is the next session's turn.
+    await clock.advance(58_999);
+    assert.equal(stateOf("Recent"), "turn ended · 5m ago");
+    await clock.advance(1);
+    await screen.paint();
+    assert.equal(stateOf("Recent"), "turn ended · 6m ago");
+    assert.equal(stateOf("Fresh"), "running · 1m ago");
+    assert.equal(timer()?.at, at + 61_000);
+
+    // Drawn again from outside - a row was opened -, the timer is set anew and is still the one.
+    const before = timer();
+    for (let click = 0; click < 20; click += 1) await screen.click("Fresh");
+    assert.equal(clock.timers.size, 1);
+    assert.notEqual(timer(), before);
+    assert.equal(timer()?.at, at + 61_000);
+
+    // Many changes later there is still the one timer, and the tree holds what it held.
+    for (let change = 0; change < 40; change += 1) {
+      const wait = (timer()?.at ?? clock.time()) - clock.time();
+      await clock.advance(wait);
+      await screen.paint();
+      assert.equal(clock.timers.size, 1, `timers after change ${change}`);
+    }
+    // Forty changes: twenty minutes of "Fresh" and twenty of "Recent".
+    assert.equal(stateOf("Fresh"), "running · 21m ago");
+    assert.equal(stateOf("Recent"), "turn ended · 26m ago");
+    assert.equal(clock.time(), at + 1_260_000);
+    assert.equal(screen.drawn(), drawn);
+
+    // A folded section has no rows to tell the time of, and no timer; unfolded, one again.
+    await screen.click("Sessions (3)");
+    assert.equal(screen.rowOf("· Fresh"), -1);
+    assert.equal(clock.timers.size, 0);
+    await clock.advance(60 * 60_000);
+    assert.equal(clock.timers.size, 0);
+    await screen.click("Sessions (3)");
+    assert.equal(clock.timers.size, 1);
+    assert.equal(stateOf("Fresh"), "running · 1h ago");
+  } finally {
+    await screen.close();
+  }
+  // The timer went with the section: nothing is left to fire.
+  assert.equal(clock.timers.size, 0);
+  await clock.advance(24 * 60 * 60_000);
+  assert.equal(clock.timers.size, 0);
 });
 
 test("the view shows the transcript read-only, with the way to the session and the way back", async () => {
