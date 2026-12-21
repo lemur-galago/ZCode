@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, dirname } from "node:path";
@@ -79,9 +80,10 @@ async function fixture(shell: ExecutionShellSelection, code: string, useTmp = fa
       persistOutput: "always",
     },
     trace: {
-      sessionId: "probe",
+      traceId: randomUUID() as NonNullable<ExecutionRequest["trace"]>["traceId"],
+      sessionId: "probe" as NonNullable<ExecutionRequest["trace"]>["sessionId"],
       attributes: { toolCallId: "direct" },
-    } as ExecutionRequest["trace"],
+    },
   };
   return { adapter, request, release, tempParent, path: join(root, "probe", "direct-stdout.log") };
 }
@@ -90,6 +92,22 @@ const gatedWriter = `const fs = require('node:fs');
 fs.writeSync(1, 'file:' + fs.fstatSync(1).isFile() + ':' + fs.fstatSync(2).isFile() + '\\n');
 fs.writeSync(2, 'stderr-first\\n');
 const timer = setInterval(() => {
+  if (!fs.existsSync(process.env.PROBE_RELEASE)) return;
+  clearInterval(timer); fs.writeSync(1, 'last-no-newline');
+}, 10);`;
+
+// Local patch (shell-own-console): cmd.exe opens the file it writes to without letting other
+// processes write to it, so the output of a running command cannot be replaced from the host
+// any more. The file grows from the command itself here, as it does outside a test.
+const growingWriter = `const fs = require('node:fs');
+fs.writeSync(1, 'file:' + fs.fstatSync(1).isFile() + ':' + fs.fstatSync(2).isFile() + '\\n');
+fs.writeSync(2, 'stderr-first\\n');
+let grown = false;
+const timer = setInterval(() => {
+  if (!grown && fs.existsSync(process.env.PROBE_RELEASE + '.grow')) {
+    grown = true;
+    fs.writeSync(2, 'old-prefix' + 'x'.repeat(9000) + '中文\\r\\nNEW');
+  }
   if (!fs.existsSync(process.env.PROBE_RELEASE)) return;
   clearInterval(timer); fs.writeSync(1, 'last-no-newline');
 }, 10);`;
@@ -164,7 +182,7 @@ const timer = setInterval(() => {
   it.each(["explicit", "auto_on_timeout"] as const)(
     "reads background output live and terminal with a bounded tail (%s)",
     async (mode) => {
-      const { adapter, request, path, release } = await fixture(shell, gatedWriter);
+      const { adapter, request, path, release } = await fixture(shell, growingWriter);
       request.timeoutMs = 50;
       const outcome = await adapter.runBashWithBackgroundLifecycle(request, { mode });
       expect(outcome.kind).toBe("backgrounded");
@@ -185,7 +203,8 @@ const timer = setInterval(() => {
         "truncated",
         "workId",
       ]);
-      await writeFile(path, "old-prefix" + "x".repeat(9000) + "中文\r\nNEW");
+      await writeFile(`${release}.grow`, "grow");
+      await vi.waitFor(async () => expect((await readFile(path)).length).toBeGreaterThan(9000));
       const second = await adapter.readBackgroundBashOutput(id, "probe");
       expect(second.kind).toBe("output");
       if (second.kind === "output") {
@@ -221,10 +240,12 @@ const timer = setInterval(() => {
       releaseRead = resolve;
     });
     const original = BashFileOutput.prototype.result;
-    vi.spyOn(BashFileOutput.prototype, "result").mockImplementation(async function (limit) {
-      await gate;
-      return original.call(this, limit);
-    });
+    vi.spyOn(BashFileOutput.prototype, "result").mockImplementation(
+      async function (this: BashFileOutput, limit) {
+        await gate;
+        return original.call(this, limit);
+      },
+    );
     try {
       await adapter.cancelBackgroundTask(outcome.task.taskId);
       expect(await adapter.readBackgroundBashOutput(outcome.task.taskId, "probe")).toMatchObject({
@@ -295,11 +316,13 @@ const timer = setInterval(() => {
     const { adapter, request } = await fixture(shell, "require('node:fs').writeSync(1, 'done')");
     request.timeoutMs = 1_000;
     const original = BashFileOutput.prototype.result;
-    vi.spyOn(BashFileOutput.prototype, "result").mockImplementation(async function (maxBytes) {
-      const result = await original.call(this, maxBytes);
-      await sleep(1_100);
-      return result;
-    });
+    vi.spyOn(BashFileOutput.prototype, "result").mockImplementation(
+      async function (this: BashFileOutput, maxBytes) {
+        const result = await original.call(this, maxBytes);
+        await sleep(1_100);
+        return result;
+      },
+    );
     const result = await adapter.runBashWithBackgroundLifecycle(request, {
       mode: "auto_on_timeout",
     });
@@ -470,12 +493,14 @@ describe.each(shells)("temporary Bash output $display.name", (shell) => {
       );
       const original = BashFileOutput.prototype.prepare;
       const attempts: string[] = [];
-      vi.spyOn(BashFileOutput.prototype, "prepare").mockImplementation(async function () {
-        attempts.push(this.path);
-        if (this.path.startsWith(tempParent))
-          throw Object.assign(new Error("tmp unavailable"), { code });
-        return original.call(this);
-      });
+      vi.spyOn(BashFileOutput.prototype, "prepare").mockImplementation(
+        async function (this: BashFileOutput) {
+          attempts.push(this.path);
+          if (this.path.startsWith(tempParent))
+            throw Object.assign(new Error("tmp unavailable"), { code });
+          return original.call(this);
+        },
+      );
       await writeFile(release, "go");
       const started = vi.fn();
       const result = await adapter.run(request, {
@@ -505,7 +530,7 @@ describe.each(shells)("temporary Bash output $display.name", (shell) => {
     });
     if (outcome.kind !== "foreground") throw new Error("expected foreground");
     expect(outcome.result.status).toBe("completed");
-    const path = prepare.mock.instances[0]!.path;
+    const path = (prepare.mock.instances[0] as BashFileOutput).path;
     expect(path.startsWith(tempParent)).toBe(true);
     if (size === "small") {
       expect(outcome.result.stdout.artifactPath).toBeUndefined();
@@ -521,12 +546,14 @@ describe.each(shells)("temporary Bash output $display.name", (shell) => {
     async (mode) => {
       const { adapter, request, tempParent } = await fixture(shell, gatedWriter, true);
       const attempts: string[] = [];
-      vi.spyOn(BashFileOutput.prototype, "prepare").mockImplementation(async function () {
-        attempts.push(this.path);
-        throw Object.assign(new Error("open failed"), {
-          code: mode === "both-fail" && this.path.startsWith(tempParent) ? "EACCES" : "EMFILE",
-        });
-      });
+      vi.spyOn(BashFileOutput.prototype, "prepare").mockImplementation(
+        async function (this: BashFileOutput) {
+          attempts.push(this.path);
+          throw Object.assign(new Error("open failed"), {
+            code: mode === "both-fail" && this.path.startsWith(tempParent) ? "EACCES" : "EMFILE",
+          });
+        },
+      );
       const events: ExecutionEvent[] = [];
       const result = await adapter.runBashWithBackgroundLifecycle(
         request,
@@ -593,12 +620,14 @@ describe.each(shells)("temporary Bash output $display.name", (shell) => {
       });
       const original = BashFileOutput.prototype.prepare;
       let file!: BashFileOutput;
-      vi.spyOn(BashFileOutput.prototype, "prepare").mockImplementation(async function () {
-        file = this;
-        await original.call(this);
-        ready();
-        await gate;
-      });
+      vi.spyOn(BashFileOutput.prototype, "prepare").mockImplementation(
+        async function (this: BashFileOutput) {
+          file = this;
+          await original.call(this);
+          ready();
+          await gate;
+        },
+      );
       const events: ExecutionEvent[] = [];
       const running = adapter.runBashWithBackgroundLifecycle(
         request,
@@ -631,11 +660,13 @@ describe.each(shells)("temporary Bash output $display.name", (shell) => {
     await writeFile(release, "go");
     expect((await adapter.run(request)).stdout.artifactPath!.startsWith(tempParent)).toBe(true);
     const original = BashFileOutput.prototype.prepare;
-    vi.spyOn(BashFileOutput.prototype, "prepare").mockImplementation(async function () {
-      if (this.path.startsWith(tempParent))
-        throw Object.assign(new Error("tmp denied"), { code: "EACCES" });
-      return original.call(this);
-    });
+    vi.spyOn(BashFileOutput.prototype, "prepare").mockImplementation(
+      async function (this: BashFileOutput) {
+        if (this.path.startsWith(tempParent))
+          throw Object.assign(new Error("tmp denied"), { code: "EACCES" });
+        return original.call(this);
+      },
+    );
     expect((await adapter.run(request)).stdout.artifactPath).toBe(path);
   });
 });

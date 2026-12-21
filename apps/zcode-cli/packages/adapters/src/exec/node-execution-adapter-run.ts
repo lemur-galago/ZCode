@@ -6,6 +6,7 @@ import { readCapturedCwd } from "./cwd-capture.js";
 import { defaultCwdDialect } from "./execution-command.js";
 import { NodeExecutionAdapterProcess } from "./node-execution-adapter-process.js";
 import { resolveLegacyExecutionOutputEncoding } from "./outputEncoding.js";
+import { commandWritingOutputFile } from "./shell-console-output.js";
 import {
   DEFAULT_TIMEOUT_MS,
   FORCE_EXIT_AFTER_KILL_MS,
@@ -317,11 +318,22 @@ export class NodeExecutionAdapterRun extends NodeExecutionAdapterProcess {
           await file.discard();
           return stoppedAfterOutputPreparation;
         }
-        prepared.spawnOptions.stdio = [
-          request.stdin === undefined ? "ignore" : "pipe",
-          file.fd!,
-          file.fd!,
-        ];
+        // Local patch (shell-own-console): on Windows the command opens the output file itself
+        // and the shell is started without descriptors - with them it would keep the console of
+        // the terminal of the host. The platform is read twice: the adapter can be told it is
+        // on Windows while it is not.
+        const outputFileCommand =
+          this.platform === "win32" && process.platform === "win32"
+            ? commandWritingOutputFile({
+                command: prepared.command,
+                env: prepared.spawnOptions.env ?? process.env,
+                outputFile: file.path,
+              })
+            : undefined;
+        if (outputFileCommand) prepared.command = outputFileCommand;
+        prepared.spawnOptions.stdio = outputFileCommand
+          ? [request.stdin === undefined ? "ignore" : "pipe", "ignore", "ignore"]
+          : [request.stdin === undefined ? "ignore" : "pipe", file.fd!, file.fd!];
       }
 
       const spawnedChild = spawn(
