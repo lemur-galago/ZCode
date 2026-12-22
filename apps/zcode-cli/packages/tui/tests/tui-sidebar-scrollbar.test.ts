@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { McpServerStatus, TodoItem } from "@zcode/contracts";
 import type { ScrollBoxRenderable } from "@mbears/opentui-core";
-import { parseColor } from "@mbears/opentui-core";
+import { OptimizedBuffer, parseColor } from "@mbears/opentui-core";
 import { testRender } from "@mbears/opentui-react/test-utils";
 import { getZCodeCopy } from "@zcode/i18n";
 import React, { act } from "react";
@@ -11,6 +11,7 @@ import type { SidebarState } from "../src/app-model.js";
 import { Sidebar } from "../src/app-sidebar.js";
 import {
   SIDEBAR_SCROLLBAR_ID,
+  fillOnScreen,
   sidebarThumbGeometry,
 } from "../src/app-sidebar-scrollbar.js";
 import { SIDEBAR_WIDTH } from "../src/app-sidebar-layout.js";
@@ -83,6 +84,47 @@ test("the thumb takes the share of the viewport and travels what the content can
   assert.equal(sidebarThumbGeometry({ content: 25, scrollTop: 0, viewport: 25 }, 25), null);
   assert.equal(sidebarThumbGeometry({ content: 10, scrollTop: 0, viewport: 25 }, 25), null);
   assert.equal(sidebarThumbGeometry({ content: 30, scrollTop: 3, viewport: 25 }, 0), null);
+});
+
+// Local patch (list-thumb-cut-top): the fill of the buffer draws nothing from a rectangle
+// that starts off the screen. The thumbs are filled over the cells on screen only.
+test("a fill reaches the cells a rectangle has on screen, also from off the screen", () => {
+  const buffer = OptimizedBuffer.create(20, 8, "unicode");
+  try {
+    const black = parseColor("#000000");
+    const red = parseColor("#ff0000");
+    const redCells = (): string[] => {
+      const cells: string[] = [];
+      buffer.getSpanLines().forEach((line, y) => {
+        let x = 0;
+        for (const span of line.spans) {
+          const width = span.width ?? [...span.text].length;
+          if (span.bg.toInts().slice(0, 3).join() === "255,0,0") {
+            for (let offset = 0; offset < width; offset += 1) cells.push(`${x + offset},${y}`);
+          }
+          x += width;
+        }
+      });
+      return cells;
+    };
+    // The right and the bottom of the rectangle lie beyond the buffer.
+    fillOnScreen(buffer, 18, 5, 10, 10, red);
+    assert.deepEqual(redCells(), ["18,5", "19,5", "18,6", "19,6", "18,7", "19,7"]);
+    // The rectangle starts above the screen.
+    buffer.clear(black);
+    fillOnScreen(buffer, 5, -2, 1, 4, red);
+    assert.deepEqual(redCells(), ["5,0", "5,1"]);
+    // It starts left of the screen.
+    buffer.clear(black);
+    fillOnScreen(buffer, -3, 4, 5, 1, red);
+    assert.deepEqual(redCells(), ["0,4", "1,4"]);
+    // Wholly off the screen: nothing is drawn, and nothing is thrown.
+    buffer.clear(black);
+    fillOnScreen(buffer, 5, -4, 1, 4, red);
+    assert.deepEqual(redCells(), []);
+  } finally {
+    buffer.destroy();
+  }
 });
 
 test("the thumb is drawn from the first frame and follows the scroll", async () => {
@@ -236,6 +278,7 @@ function SidebarView({ state }: { state: SidebarState }): React.ReactElement {
       workspaceDirectory: "E:\\LSF",
     }),
     sidebarLayout: DOCKED,
+    children: null,
   });
 }
 

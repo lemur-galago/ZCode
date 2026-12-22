@@ -4,6 +4,7 @@ import { trackSidebarListPageKeys } from "./app-list-page-keys.js";
 import { palette } from "./app-model.js";
 import {
   createThumbDrag,
+  fillOnScreen,
   scrollbarColor,
   sidebarThumbGeometry,
   type ThumbTrack,
@@ -84,6 +85,11 @@ function scrollOncePerArrowClick(box: ScrollBoxRenderable | null): void {
  * Local patch (terminal-queue-fit): the drawing of the transcript's thumb for
  * any scroll box, in the colors given: the window of the queue panel has the
  * ones of its panel. One call per scroll box.
+ *
+ * Local patch (list-thumb-cut-top): the fills go through fillOnScreen. The
+ * slider of a list starts above the screen as soon as the top edge of the
+ * sidebar cuts the list, and from there the fill of the buffer drew nothing:
+ * the track and the thumb were gone, and the stock glyphs stayed.
  */
 export function trackScrollThumb(
   box: ScrollBoxRenderable | null,
@@ -110,11 +116,12 @@ export function trackScrollThumb(
   slider.renderAfter = (buffer) => {
     // The stock track and its glyphs are already there: these rows cover them.
     const background = scrollbarColor(colors.background());
-    buffer.fillRect(slider.x, slider.y, slider.width, slider.height, background);
+    fillOnScreen(buffer, slider.x, slider.y, slider.width, slider.height, background);
     const current = track();
     const thumb = current && sidebarThumbGeometry(current, current.rows);
     if (current && thumb) {
-      buffer.fillRect(
+      fillOnScreen(
+        buffer,
         slider.x,
         current.screenTop + thumb.start,
         slider.width,
@@ -127,7 +134,7 @@ export function trackScrollThumb(
     arrow.renderAfter = (buffer) => {
       // The stock arrow is white whatever the theme: it is drawn again.
       const background = scrollbarColor(colors.background());
-      buffer.fillRect(arrow.x, arrow.y, arrow.width, arrow.height, background);
+      fillOnScreen(buffer, arrow.x, arrow.y, arrow.width, arrow.height, background);
       buffer.drawText(ARROW_CHARACTERS[arrow.direction], arrow.x, arrow.y, scrollbarColor(colors.thumb()), background);
     };
   }

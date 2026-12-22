@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ScrollBoxRenderable } from "@mbears/opentui-core";
-import { parseColor } from "@mbears/opentui-core";
+import { BoxRenderable, parseColor } from "@mbears/opentui-core";
 import { testRender } from "@mbears/opentui-react/test-utils";
 import { getZCodeCopy } from "@zcode/i18n";
 import React, { act } from "react";
@@ -9,6 +9,7 @@ import { AppShell } from "../src/app-components.js";
 import type { ChildSessionsController } from "../src/app-session-children.js";
 import type { SidebarState } from "../src/app-model.js";
 import { Sidebar } from "../src/app-sidebar.js";
+import { sidebarThumbGeometry } from "../src/app-sidebar-scrollbar.js";
 import { SIDEBAR_WIDTH } from "../src/app-sidebar-layout.js";
 import type { SubagentsController } from "../src/app-subagents.js";
 import { BUILTIN_TUI_THEMES, setActiveTuiThemeMode } from "../src/theme/index.js";
@@ -19,6 +20,11 @@ import { BUILTIN_TUI_THEMES, setActiveTuiThemeMode } from "../src/theme/index.js
 // block glyphs over the light sidebar: a black bar beside the rows. The lists draw their thumb
 // the way the sidebar and the transcript do now: the track in the color of the panel, the thumb
 // with filled cells in the color of the muted text.
+//
+// Local patch (list-thumb-cut-top): a list cut by the top edge of the sidebar - the big
+// scrollbar near its end - kept the stock glyphs of its slider in the rows still on screen:
+// the slider starts above the screen there, and the fill of the buffer draws nothing from a
+// rectangle that starts off the screen. The fills cut the rectangle to the screen first.
 
 type View = Awaited<ReturnType<typeof testRender>>;
 type Span = { bg?: { buffer: Record<string, number> }; text: string; width?: number };
@@ -151,6 +157,75 @@ test("the list of the sessions the session created draws the same thumb", async 
   }
 });
 
+test("a list cut by the top edge of the sidebar keeps its thumb and shows no stock glyph", async () => {
+  // Twenty rows of sessions in eighteen: at its end the thumb starts in the third row of the
+  // slider, and the stock thumb lies in its last six - the shape of the user's window, where
+  // the list had seven rows.
+  const sessionRows = 20;
+  const screen = await showSidebar({
+    subagents: { ...subagentsOf(0), sessions: sessionsOf(sessionRows / 2) },
+  });
+  try {
+    const sidebar = screen.list("sidebar-scroll");
+    const list = screen.list("sessions-list");
+    // The list at its end: the stock thumb sits in the last rows of the slider there.
+    await act(async () => {
+      list.scrollTop = list.scrollHeight;
+      await settle();
+    });
+    // The sections below the list are short in this window: a blank block at the end of the
+    // content gives the sidebar room to scroll the list under its top edge.
+    await act(async () => {
+      sidebar.content.add(
+        new BoxRenderable(screen.view.renderer, {
+          height: sidebar.viewport.height,
+          width: SIDEBAR_WIDTH,
+        }),
+      );
+      await settle();
+    });
+    await screen.paint();
+    const top = list.y;
+    const slider = list.verticalScrollBar.slider;
+    assert.equal(list.scrollTop, sessionRows - LIST_ROWS);
+    for (const cut of [3, 4, 5]) {
+      await act(async () => {
+        sidebar.scrollTop = top + cut;
+        await settle();
+      });
+      await screen.paint();
+      assert.equal(slider.y, -cut);
+      assert.equal(list.scrollTop, sessionRows - LIST_ROWS);
+      // The rows of the thumb on screen are the thumb, the other rows of the column the panel.
+      const thumb = sidebarThumbGeometry(
+        { content: list.scrollHeight, scrollTop: list.scrollTop, viewport: list.viewport.height },
+        slider.height,
+      );
+      assert.ok(thumb);
+      const thumbTop = slider.y + thumb.start;
+      const rows = Array.from({ length: slider.height }, (_, index) => slider.y + index).filter(
+        (y) => y >= sidebar.viewport.y,
+      );
+      assert.ok(rows.length >= 2);
+      for (const y of rows) {
+        const token: "textMuted" | "backgroundElement" =
+          y >= thumbTop && y < thumbTop + thumb.size ? "textMuted" : "backgroundElement";
+        assert.equal(
+          screen.cellColor(slider.x, y),
+          colorOf(token),
+          `row ${y}, the list cut by ${cut}`,
+        );
+      }
+      // The stock glyphs are written cell by cell and survive the cut: they are covered.
+      assert.ok(
+        ![...screen.sliderCharacters("sessions-list")].some((glyph) => BLOCK_GLYPHS.test(glyph)),
+      );
+    }
+  } finally {
+    await screen.close();
+  }
+});
+
 function subagentsOf(count: number): SubagentsController {
   const running = Array.from({ length: count }, (_, index) => ({
     childSessionId: `child-${index}`,
@@ -209,10 +284,12 @@ type ListId = "sessions-list" | "subagent-directory";
 async function showSidebar(options: {
   subagents: SubagentsController & { sessions?: ChildSessionsController };
 }): Promise<{
+  cellColor: (x: number, y: number) => string;
   click: (x: number, y: number) => Promise<void>;
   close: () => Promise<void>;
   drag: (x: number, fromY: number, toY: number) => Promise<void>;
   list: (id: string) => ScrollBoxRenderable;
+  paint: () => Promise<void>;
   slider: (id: ListId) => { x: number; y: number };
   sliderCharacters: (id: ListId) => Set<string>;
   theme: (mode: "dark" | "light") => Promise<void>;
@@ -272,6 +349,7 @@ async function showSidebar(options: {
     );
   };
   const screen = {
+    cellColor,
     click: async (x: number, y: number) => {
       await act(async () => {
         await view?.mockMouse.click(x, y);
@@ -307,6 +385,7 @@ async function showSidebar(options: {
       assert.ok(box, `the list ${id}`);
       return box;
     },
+    paint,
     slider: (id: ListId) => {
       const slider = sliderMaybe(id);
       assert.ok(slider, `the slider of ${id}`);
@@ -315,9 +394,11 @@ async function showSidebar(options: {
     sliderCharacters: (id: ListId) => {
       const slider = sliderMaybe(id);
       if (!slider) return new Set<string>();
+      // The rows on screen: the slider may start above them.
+      const first = Math.max(0, slider.y);
       return new Set(
         (view?.captureCharFrame().split("\n") ?? [])
-          .slice(slider.y, slider.y + slider.height)
+          .slice(first, slider.y + slider.height)
           .filter((line) => line.length > slider.x)
           .map((line) => line.charAt(slider.x)),
       );

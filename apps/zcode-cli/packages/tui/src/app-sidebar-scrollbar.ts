@@ -69,13 +69,38 @@ export function drawSidebarScrollbar(this: ScrollbarColumn, buffer: OptimizedBuf
   if (!track) return;
   const thumb = sidebarThumbGeometry(track, track.rows);
   if (!thumb) return;
-  buffer.fillRect(
+  fillOnScreen(
+    buffer,
     this.x,
     track.screenTop + thumb.start,
     this.width,
     thumb.size,
     scrollbarColor(this.thumbColor ?? DEFAULT_THUMB_COLOR),
   );
+}
+
+/**
+ * Local patch (list-thumb-cut-top): a rectangle filled over the cells it has on screen. The
+ * fill of the buffer draws nothing at all from a rectangle that starts above the screen or
+ * left of it - a negative row or column - the part on screen included. A list of the sidebar
+ * cut by its top edge has its slider there: the track and the thumb of the list were not
+ * drawn, while the glyphs of the stock thumb, written cell by cell, stayed over the panel.
+ * The rows and columns off the screen are cut off here, before the call.
+ */
+export function fillOnScreen(
+  buffer: OptimizedBuffer,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  color: RGBA,
+): void {
+  const left = Math.max(0, x);
+  const top = Math.max(0, y);
+  const right = Math.min(buffer.width, x + width);
+  const bottom = Math.min(buffer.height, y + height);
+  if (right <= left || bottom <= top) return;
+  buffer.fillRect(left, top, right - left, bottom - top, color);
 }
 
 /** A press on the column: on the thumb it starts a drag, on the track it jumps there. */
